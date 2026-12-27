@@ -14,6 +14,13 @@ function getStoredTheme(): Theme | null {
   return null;
 }
 
+/** Clases del marco del panel (.app + .dk en modo oscuro) para pantallas que
+ * se dibujan solas, como los editores de Automatizaciones y Flows. Sin el
+ * marco no reciben los colores del tema. */
+export function appFrameClass(): string {
+  return (getStoredTheme() ?? getSystemTheme()) === 'dark' ? 'app dk' : 'app';
+}
+
 export function useTheme() {
   const [theme, setTheme] = useState<Theme>(() => getStoredTheme() ?? getSystemTheme());
 

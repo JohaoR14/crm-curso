@@ -272,6 +272,32 @@ textarea.inp {
   height: auto;
   padding: 8px 10px;
 }
+
+/* Campos del editor de WhatsApp Flows: mismo estilo que .inp, pero respetan
+   el ancho y el tamaño de letra que cada campo trae en su propio style. */
+.input {
+  height: 34px;
+  border: 1px solid var(--bd);
+  border-radius: 10px;
+  background: var(--sf);
+  color: var(--tx);
+  padding: 0 10px;
+  font: 13px 'Geist', sans-serif;
+  min-width: 0;
+  width: 100%;
+  box-sizing: border-box;
+}
+textarea.input {
+  height: auto;
+  padding: 8px 10px;
+}
+.input:focus {
+  outline: none;
+  border-color: var(--pr);
+}
+.input::placeholder {
+  color: var(--mu);
+}
 select.inp option {
   background: var(--sf);
   color: var(--tx);

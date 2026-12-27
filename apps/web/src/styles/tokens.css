@@ -109,6 +109,21 @@ body,
   --sb-thumb-h: rgba(255,255,255,.32);
 }
 
+/* Alias de colores que usan Automatizaciones y Flows con otros nombres.
+   Sin esto, esas partes se dibujaban sin color (por ejemplo, las conexiones
+   entre nodos quedaban invisibles al recargar). Se resuelven en .app, así
+   siguen el tema claro u oscuro. */
+.app {
+  --accent: var(--pr);
+  --border: var(--bd);
+  --bg2: var(--sf2);
+  --fg: var(--tx);
+  --fg2: var(--mu);
+  --tx2: var(--mu);
+  --p: var(--pr);
+  --dg: var(--bad);
+}
+
 .app {
   position: relative;
   display: flex;

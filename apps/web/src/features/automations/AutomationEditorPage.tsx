@@ -9,6 +9,7 @@ import { IconChevronLeft, IconPlay, IconPause } from '../../components/icons';
 import { api } from '../../lib/api';
 import type { User, ConversationFlowDetail, FlowNode as FNode, FlowEdge as FEdge, WhatsAppFlow } from '../../lib/types';
 import { FlowNodeComponent } from './nodes/FlowNodeComponent';
+import { appFrameClass } from '../../lib/useTheme';
 
 const NODE_TYPES = { flowNode: FlowNodeComponent };
 
@@ -97,9 +98,14 @@ export function AutomationEditorPage({ flowId, user, onBack }: {
         sourceHandle: conn.sourceHandle ?? undefined,
         targetHandle: conn.targetHandle ?? undefined,
         animated: true,
-        style: { stroke: 'var(--accent, #075E54)', strokeWidth: 2 },
+        style: { stroke: 'var(--accent)', strokeWidth: 2 },
       };
-      setEdges((eds) => [...eds, newEdge]);
+      // No repetir la misma conexión (mismo origen, misma salida, mismo destino).
+      setEdges((eds) => eds.some((e) =>
+        e.source === newEdge.source
+        && (e.sourceHandle || 'default') === (newEdge.sourceHandle || 'default')
+        && e.target === newEdge.target,
+      ) ? eds : [...eds, newEdge]);
     },
     [],
   );
@@ -181,7 +187,7 @@ export function AutomationEditorPage({ flowId, user, onBack }: {
   const statusColor: Record<string, string> = { draft: 'var(--mu)', active: 'var(--ok)', paused: 'var(--bad)' };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', height: '100dvh', background: 'var(--bg)' }}>
+    <div className={appFrameClass()} style={{ display: 'flex', flexDirection: 'column', height: '100dvh', background: 'var(--bg)' }}>
       {/* Header */}
       <div style={{
         display: 'flex', alignItems: 'center', gap: 12, padding: '8px 16px',
@@ -265,6 +271,7 @@ export function AutomationEditorPage({ flowId, user, onBack }: {
             nodeTypes={nodeTypes}
             fitView
             deleteKeyCode="Delete"
+            colorMode={appFrameClass().includes('dk') ? 'dark' : 'light'}
             style={{ background: 'var(--bg)' }}
           >
             <Background />

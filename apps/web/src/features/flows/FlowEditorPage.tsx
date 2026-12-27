@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { IconChevronLeft, IconPlus, IconTrash } from '../../components/icons';
 import { api, ApiError } from '../../lib/api';
+import { appFrameClass } from '../../lib/useTheme';
 import type { FlowValidationResult, User, WhatsAppFlowDetail } from '../../lib/types';
 import { PhonePreview } from './PhonePreview';
 import { ComponentPalette } from './ComponentPalette';
@@ -313,7 +314,7 @@ export function FlowEditorPage({ flowId, user, onBack }: { flowId: string; user:
   const selectedComp = selectedCompPath ? getCompAtPath(selectedCompPath) : null;
 
   return (
-    <div style={{ height: '100dvh', display: 'flex', flexDirection: 'column', background: 'var(--bg)' }}>
+    <div className={appFrameClass()} style={{ height: '100dvh', display: 'flex', flexDirection: 'column', background: 'var(--bg)' }}>
       {/* Header */}
       <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 16px', borderBottom: '1px solid var(--border)', background: 'var(--bg2)', flexShrink: 0 }}>
         <button className="btn" onClick={onBack} style={{ display: 'flex', alignItems: 'center', gap: 4 }}>

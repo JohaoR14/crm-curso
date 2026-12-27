@@ -98,7 +98,7 @@ export function FlowListPage({ ready, tenant, user, page, onNavigate, onEditFlow
           <div style={{ background: 'var(--sf)', border: '1px solid var(--bd)', borderRadius: 10, padding: 16, marginBottom: 16, display: 'flex', gap: 10, alignItems: 'flex-end', flexWrap: 'wrap' }}>
             <label style={{ flex: 1, minWidth: 200 }}>
               <span style={{ fontSize: 13, color: 'var(--mu)', display: 'block', marginBottom: 4 }}>Nombre</span>
-              <input className="input" value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="Ej: Formulario de pedido" autoFocus />
+              <input className="input" value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="Ej: Formulario de registro" autoFocus />
             </label>
             {channels.length > 1 && (
               <label style={{ minWidth: 160 }}>
