@@ -31,3 +31,7 @@ Thumbs.db
 
 # Logs
 *.log
+
+# Respaldos del CRM (tienen datos y claves)
+respaldos/
+.env.antes-de-restaurar

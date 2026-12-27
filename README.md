@@ -49,6 +49,26 @@ cd ~/crm && git pull && docker compose up -d --build
 
 Las migraciones de la base de datos se aplican solas al arrancar.
 
+## Respaldos
+
+```bash
+cd ~/crm && ./scripts/respaldo.sh
+```
+
+Guarda en `respaldos/` la base de datos, los archivos subidos y el `.env` (borra los de más de 14 días). Descarga esos archivos a tu computadora de vez en cuando: tienen tus datos y tus claves.
+
+Para restaurar uno (reemplaza los datos actuales):
+
+```bash
+cd ~/crm && ./scripts/restaurar.sh respaldos/respaldo-AAAAMMDD-HHMM.tar.gz
+```
+
+Respaldo automático todos los días a las 3:00 a. m.:
+
+```bash
+(crontab -l 2>/dev/null; echo "0 3 * * * cd $HOME/crm && mkdir -p respaldos && ./scripts/respaldo.sh >> respaldos/registro.log 2>&1") | crontab -
+```
+
 ## Si algo falla
 
 ```bash
