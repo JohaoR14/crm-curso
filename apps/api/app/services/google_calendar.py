@@ -130,7 +130,8 @@ def sync_appointment_to_google(db: Session, appointment: Appointment) -> str | N
     from .timezones import as_utc, get_tenant_tz
     tz = get_tenant_tz(db, appointment.tenant_id)
     event_body = {
-        "summary": f"{appointment.title} - {contact_name}",
+        "summary": appointment.title if not contact_name or contact_name in appointment.title
+        else f"{appointment.title} - {contact_name}",
         "description": appointment.notes or "",
         "start": {"dateTime": as_utc(appointment.start_at).astimezone(tz).isoformat(), "timeZone": tz.key},
         "end": {"dateTime": as_utc(appointment.end_at).astimezone(tz).isoformat(), "timeZone": tz.key},

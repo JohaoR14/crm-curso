@@ -83,6 +83,7 @@ def resume_flow(db: Session, execution: FlowExecution, incoming: Message) -> boo
 
     if state.pop("_create_appointment", None):
         _create_appointment_from_state(db, execution, state)
+        _send_appointment_confirmation(db, execution, state)
 
     execution.state_json = json.dumps(state)
 
@@ -242,12 +243,32 @@ def _create_appointment_from_state(db: Session, execution: FlowExecution, state:
         )
         appt = create_appointment(db, execution.tenant_id, req, booked_via="whatsapp_flow")
         state["appointment_id"] = appt.id
-        state["appointment_date"] = appt.start_at.strftime("%d/%m/%Y")
-        state["appointment_time"] = appt.start_at.strftime("%H:%M")
+        from zoneinfo import ZoneInfo
+        from ..timezones import DEFAULT_TIMEZONE, as_utc, is_valid_timezone
+        tz_name = state.get("schedule_timezone")
+        local_start = as_utc(appt.start_at).astimezone(ZoneInfo(tz_name if is_valid_timezone(tz_name) else DEFAULT_TIMEZONE))
+        state["appointment_date"] = local_start.strftime("%d/%m/%Y")
+        state["appointment_time"] = local_start.strftime("%H:%M")
         _log(db, execution.id, execution.current_node_id, "appointment_created", json.dumps({"id": appt.id}))
     except Exception as e:
         logger.exception("Failed to create appointment from flow")
         state["appointment_error"] = str(e)
+
+
+def _send_appointment_confirmation(db: Session, execution: FlowExecution, state: dict) -> None:
+    """Avisa al cliente si su cita quedó agendada o si ese horario ya no se pudo tomar."""
+    from .node_handlers import SendTextHandler
+
+    if state.get("appointment_id"):
+        text = state.get("appointment_confirmation") or "Tu cita fue agendada para {{appointment_date}} a las {{appointment_time}}"
+        text = text.replace("{{appointment_date}}", str(state.get("appointment_date", ""))).replace(
+            "{{appointment_time}}", str(state.get("appointment_time", "")))
+    else:
+        text = "No pudimos agendar ese horario porque ya no está disponible. Escríbenos y te ayudamos a elegir otro."
+    try:
+        SendTextHandler().execute(db, {"text": text}, execution, {})
+    except Exception:
+        logger.exception("No se pudo enviar la confirmación de la cita")
 
 
 def _log(db: Session, execution_id: str, node_id: str | None, action: str, detail: str | None = None) -> None:

@@ -521,7 +521,10 @@ class ScheduleAppointmentHandler(NodeHandler):
         }
 
     def on_message(self, config: dict, message: Message, state: dict) -> dict[str, Any] | None:
-        text = (message.content or "").strip()
+        # En una respuesta de lista, el texto es el título de la fila ("10:00 - 10:30");
+        # el horario elegido viene en el id de la fila.
+        reply_id = str(_interactive_reply(message).get("id") or "").strip()
+        text = reply_id if reply_id.startswith("slot_") else (message.content or "").strip()
         if not text.startswith("slot_"):
             return {"next_handle": "default", "state_updates": {"last_input": text}}
 

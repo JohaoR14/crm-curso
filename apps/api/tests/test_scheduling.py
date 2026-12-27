@@ -177,11 +177,19 @@ def test_schedule_node_sends_list_with_local_times(db_session):
         assert 9 <= hh < 18, r["title"]
 
     # El cliente elige un horario: la confirmación usa la hora local
-    msg = SimpleNamespace(content=rows[0]["id"])
+    msg = SimpleNamespace(content=rows[0]["id"], metadata_json=None)
     reply = handler.on_message({}, msg, result["state_updates"])
     upd = reply["state_updates"]
     assert upd["_create_appointment"] is True
     assert upd["appointment_time"] == rows[0]["title"][:5]
+
+    # Respuesta real de WhatsApp: el texto es el título de la fila y el id va en la metadata
+    import json as _json
+    real = SimpleNamespace(content=rows[0]["title"], metadata_json=_json.dumps(
+        {"interactive_reply": {"id": rows[0]["id"], "title": rows[0]["title"]}}))
+    upd2 = handler.on_message({}, real, result["state_updates"])["state_updates"]
+    assert upd2["_create_appointment"] is True
+    assert upd2["appointment_time"] == rows[0]["title"][:5]
 
 
 def test_multi_day_slots_is_dict_of_days(db_session):
