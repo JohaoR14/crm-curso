@@ -11,6 +11,7 @@ import { ContactFilterBar } from './ContactFilterBar';
 import { ContactsTable } from './ContactsTable';
 import { DuplicatesModal } from './DuplicatesModal';
 import { NewContactModal } from './NewContactModal';
+import { openContactChat } from './openContactChat';
 
 export function ContactsPage({
   ready,
@@ -50,7 +51,7 @@ export function ContactsPage({
     setSelected((current) => (items.every((c) => current.has(c.id)) ? new Set() : new Set(items.map((c) => c.id))));
   };
 
-  const openChat = (_contact: ContactListItem) => onNavigate('conversations');
+  const openChat = (contact: ContactListItem) => { void openContactChat(contact.id); };
 
   const changeStage = async (contact: ContactListItem, stage: PipelineStage) => {
     await api.patch(`/api/crm/contacts/${contact.id}`, { pipeline_stage: stage });

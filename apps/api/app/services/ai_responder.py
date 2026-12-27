@@ -189,6 +189,8 @@ def build_system_prompt(
     from .ai_scheduling import SCHEDULING_PROMPT_SECTION
     scheduling_section = SCHEDULING_PROMPT_SECTION
 
+    date_section = _current_date_section(db, tenant_id)
+
     ad_section = ""
     referral = _conversation_referral(db, conversation.id)
     if referral:
@@ -198,6 +200,8 @@ def build_system_prompt(
             ad_section = "\n\nORIGEN DEL CLIENTE:\n" + ctx
 
     return f"""{base_prompt}
+
+{date_section}
 
 {stage_section}
 {intent_section}
@@ -209,14 +213,34 @@ INFORMACIÓN DEL CONTACTO:
 {scheduling_section}"""
 
 
+def _current_date_section(db: Session, tenant_id: str) -> str:
+    """Fecha y hora actuales en la zona del negocio, para que la IA no se equivoque de día ni de año."""
+    from datetime import datetime, timedelta
+    from .timezones import format_fecha_es, get_tenant_tz
+
+    tz = get_tenant_tz(db, tenant_id)
+    now = datetime.now(tz)
+    manana = format_fecha_es((now + timedelta(days=1)).date(), with_time=False)
+    return (
+        "FECHA Y HORA ACTUAL:\n"
+        f"- Hoy es {format_fecha_es(now)} (hora del negocio, zona horaria {tz.key}).\n"
+        f"- Mañana es {manana}.\n"
+        "- Usa esta fecha para entender 'hoy', 'mañana', 'el lunes', etc. y para el año de cualquier cita."
+    )
+
+
 def _scheduling_prompt() -> str:
     from .ai_scheduling import SCHEDULING_PROMPT_SECTION
     return SCHEDULING_PROMPT_SECTION
 
 
 def _scheduling_enabled(db: Session, tenant_id: str) -> bool:
-    from ..models import UserSchedule
-    return db.scalar(select(UserSchedule.id).where(UserSchedule.tenant_id == tenant_id).limit(1)) is not None
+    """La IA agenda si hay al menos un usuario activo. Si nadie guardó un horario propio,
+    se usa el horario por defecto que muestra el panel (lun-vie 9-18, sáb 9-14)."""
+    from ..models import User
+    return db.scalar(
+        select(User.id).where(User.tenant_id == tenant_id, User.is_active.is_(True)).limit(1)
+    ) is not None
 
 
 def _conversation_referral(db: Session, conversation_id: str) -> dict | None:
@@ -546,8 +570,15 @@ def process_ai_response(conversation_id: str) -> None:
         # #4 — Send typing indicator before processing
         recipient_id = get_recipient_id(db, conversation.contact_id, channel.type)
         if recipient_id:
+            # WhatsApp necesita el ID del último mensaje del cliente para mostrar "escribiendo"
+            last_in = db.execute(
+                select(Message.external_id)
+                .where(Message.conversation_id == conversation.id, Message.direction == "inbound")
+                .order_by(Message.created_at.desc())
+                .limit(1)
+            ).scalar_one_or_none()
             try:
-                adapter.send_typing(recipient_id)
+                adapter.send_typing(recipient_id, message_id=last_in)
             except Exception:
                 pass
 

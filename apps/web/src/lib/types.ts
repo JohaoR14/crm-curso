@@ -17,6 +17,8 @@ export type ProfilePermissions = {
   crm: ModulePermissions;
   settings: ModulePermissions;
   scheduling: ModulePermissions;
+  /** Automatizaciones y WhatsApp Flows. Perfiles antiguos pueden no traerlo. */
+  automations?: ModulePermissions;
 };
 
 export type ProfileLevel = 'owner' | 'admin' | 'agent';
@@ -105,6 +107,8 @@ export type ChannelConfig = {
   verify_token: string | null;
   app_secret_configured?: boolean;
   app_secret_own?: boolean;
+  /** Instagram: vencimiento del token (ISO), si se conoce. */
+  token_expires_at?: string | null;
 };
 
 export type ChannelConfigRequest = {
@@ -114,6 +118,8 @@ export type ChannelConfigRequest = {
   waba_id?: string;
   app_secret?: string;
   verify_token?: string;
+  /** WhatsApp: PIN de verificación en dos pasos (6 dígitos) para registrar el número. No se guarda. */
+  two_step_pin?: string;
 };
 
 export type WebhookInfo = {
@@ -445,4 +451,21 @@ export type TimeBlock = {
 export type AvailableSlot = {
   start: string;
   end: string;
+};
+
+// --- Plantillas de WhatsApp ---
+
+export type TemplateField = { key: string; label: string; example: string };
+
+export type MessageTemplate = {
+  id: string;
+  channel_id: string;
+  name: string;
+  language: string;
+  category: string;
+  status: string;
+  components: unknown[];
+  meta_template_id: string | null;
+  body_text: string;
+  fields: TemplateField[];
 };

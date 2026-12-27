@@ -18,12 +18,12 @@ export const CHANNEL_META: Record<
   },
   instagram: {
     accountLabel: 'ID de la cuenta profesional de Instagram',
-    accountPlaceholder: 'p. ej. 17841400000000000',
-    tokenLabel: 'Token de acceso',
+    accountPlaceholder: 'p. ej. 17841400000000000 (aparece junto a tu cuenta al generar el token)',
+    tokenLabel: 'Token de acceso de Instagram (empieza con IGAA)',
     tokenHint:
-      'Requiere una cuenta de Instagram profesional (empresa o creador) conectada a una página de Facebook, con el permiso de mensajería de tu app habilitado. El tipo exacto de token (de Instagram o de la página) depende de si usas Business Login for Instagram o Facebook Login.',
-    docsUrl: 'https://developers.facebook.com/docs/instagram-platform/webhooks',
-    docsLabel: 'Guía oficial: Instagram Platform · Webhooks',
+      'Este CRM usa la API de Instagram con inicio de sesión de Instagram: no hace falta una página de Facebook. Necesitas una cuenta de Instagram profesional (empresa o creador). En Meta for Developers → tu app → Instagram → Configuración de la API con inicio de sesión de Instagram, agrega tu cuenta y presiona "Generar token". Dura 60 días y el CRM lo renueva solo antes de que venza.',
+    docsUrl: 'https://developers.facebook.com/docs/instagram-platform/instagram-api-with-instagram-login/messaging-api',
+    docsLabel: 'Guía oficial: API de Instagram con inicio de sesión de Instagram',
   },
   messenger: {
     accountLabel: 'ID de la página de Facebook (Page ID)',

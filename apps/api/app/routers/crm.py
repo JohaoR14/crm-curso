@@ -147,6 +147,23 @@ def get_contact(contact_id: str, user: User = Depends(get_current_user), db: Ses
     return to_contact_detail(db, _get_contact(db, user, contact_id))
 
 
+@router.get("/contacts/{contact_id}/conversation")
+def get_contact_conversation(contact_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Conversación a abrir desde el CRM ("Abrir chat"): la abierta más
+    reciente del contacto; si no hay, la última cerrada."""
+    from ..models import Conversation
+    from ..permissions import get_level
+    contact = _get_contact(db, user, contact_id)
+    query = select(Conversation).where(Conversation.tenant_id == user.tenant_id, Conversation.contact_id == contact.id)
+    if get_level(user) == "agent":
+        query = query.where(Conversation.assigned_user_id == user.id)
+    rows = db.scalars(query.order_by(Conversation.updated_at.desc())).all()
+    if not rows:
+        raise HTTPException(404, "Este contacto todavía no tiene conversaciones")
+    chosen = next((c for c in rows if c.status != "closed"), rows[0])
+    return {"conversation_id": chosen.id, "status": chosen.status}
+
+
 @router.patch("/contacts/{contact_id}", response_model=ContactDetailOut)
 def update_contact(contact_id: str, data: ContactUpdateRequest, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     contact = _get_contact(db, user, contact_id)

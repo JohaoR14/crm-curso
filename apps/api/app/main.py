@@ -20,7 +20,7 @@ from sqlalchemy import func
 from .config import get_settings, check_production_secret
 from .db import Base, engine, SessionLocal
 from .realtime import redis_listener, set_main_loop
-from .routers import auth, automations, conversations, crm, profiles, reports, scheduling, settings, setup, templates, users, wa_flow_endpoint, wa_flows, webhooks
+from .routers import attachments, auth, automations, conversations, crm, profiles, reports, scheduling, settings, setup, templates, users, wa_flow_endpoint, wa_flows, webhooks
 from .seed import seed_profiles
 
 UPLOAD_DIR = Path(__file__).resolve().parent.parent / "uploads"
@@ -174,6 +174,7 @@ app.mount("/uploads", StaticFiles(directory=UPLOAD_DIR), name="uploads")
 app.include_router(setup.router)
 app.include_router(auth.router)
 app.include_router(conversations.router)
+app.include_router(attachments.router)
 app.include_router(crm.router)
 app.include_router(webhooks.router)
 app.include_router(settings.router)

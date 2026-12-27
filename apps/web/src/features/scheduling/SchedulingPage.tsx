@@ -5,6 +5,9 @@ import { Sidebar } from '../../components/layout/Sidebar';
 import { MobileTopbar } from '../../components/layout/MobileTopbar';
 import { api } from '../../lib/api';
 import type { Appointment, AppointmentType, Tenant, TimeBlock, User } from '../../lib/types';
+import {
+  DEFAULT_BUSINESS_TZ, dayKeyInTz, formatTimeInTz, isoToLocalInput, localInputToISO, minutesInTz, todayInTz, ymd,
+} from './tz';
 
 type SchedulingTab = 'calendar' | 'config';
 
@@ -18,18 +21,10 @@ const STATUS_COLORS: Record<string, string> = {
 };
 const HOURS = Array.from({ length: 24 }, (_, i) => i); // 0-23
 
-function localToISO(naiveDatetime: string): string {
-  return new Date(naiveDatetime).toISOString();
-}
+type TimezoneOption = { value: string; label: string };
 
-function fmt(iso: string, tz?: string) {
-  const d = new Date(iso);
-  return d.toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit', hour12: false });
-}
-
-function fmtDate(d: Date) {
-  return d.toISOString().slice(0, 10);
-}
+/** Los días de la semana son "días de calendario": se comparan por sus componentes locales. */
+const fmtDate = ymd;
 
 function getWeekDates(base: Date): Date[] {
   const day = base.getDay();
@@ -59,7 +54,11 @@ export function SchedulingPage({
 }) {
   const [tab, setTab] = useState<SchedulingTab>('calendar');
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
-  const [weekBase, setWeekBase] = useState(() => new Date());
+  // Zona horaria del negocio: todas las horas de la agenda se muestran y se guardan en esta zona.
+  const [businessTz, setBusinessTz] = useState(DEFAULT_BUSINESS_TZ);
+  const [tzOptions, setTzOptions] = useState<TimezoneOption[]>([]);
+  const [tzDraft, setTzDraft] = useState(DEFAULT_BUSINESS_TZ);
+  const [weekBase, setWeekBase] = useState(() => todayInTz(DEFAULT_BUSINESS_TZ));
   const [appointments, setAppointments] = useState<Appointment[]>([]);
   const [blocks, setBlocks] = useState<TimeBlock[]>([]);
   const [loading, setLoading] = useState(false);
@@ -91,7 +90,6 @@ export function SchedulingPage({
 
   // Schedule config
   const [scheduleData, setScheduleData] = useState<Record<string, { open: string; close: string }>>({});
-  const [schedTimezone, setSchedTimezone] = useState(() => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC');
   const [hasCustom, setHasCustom] = useState(false);
   const [configAgent, setConfigAgent] = useState('');
 
@@ -101,8 +99,18 @@ export function SchedulingPage({
   const weekDates = useMemo(() => getWeekDates(weekBase), [weekBase]);
   const isAdmin = user.role === 'owner' || user.role === 'admin';
 
+  const fmt = (iso: string) => formatTimeInTz(iso, businessTz);
+
   useEffect(() => {
     if (!ready) return;
+    api.get<{ timezone: string; timezones: TimezoneOption[] }>('/api/scheduling/business-settings')
+      .then((r) => {
+        setBusinessTz(r.timezone);
+        setTzDraft(r.timezone);
+        setTzOptions(r.timezones);
+        setWeekBase(todayInTz(r.timezone));
+      })
+      .catch(() => {});
     api.get<{ id: string; email: string }[]>('/api/users').then(setAgents).catch(() => {});
     api.get<{ items: { id: string; name: string; phone_e164?: string; phone?: string }[] }>('/api/crm/contacts?limit=200').then((r) => setContacts((r.items || []).map(c => ({ id: c.id, name: c.name, phone: c.phone_e164 || c.phone })))).catch(() => {});
   }, [ready]);
@@ -149,8 +157,8 @@ export function SchedulingPage({
     setEditAppt(a);
     setApptTitle(a.title);
     setApptType(a.appointment_type);
-    setApptStart(a.start_at.slice(0, 16));
-    setApptEnd(a.end_at.slice(0, 16));
+    setApptStart(isoToLocalInput(a.start_at, businessTz));
+    setApptEnd(isoToLocalInput(a.end_at, businessTz));
     setApptContact(a.contact_id || '');
     setApptNotes(a.notes || '');
     setApptLocation(a.location || '');
@@ -167,15 +175,15 @@ export function SchedulingPage({
     try {
       if (editAppt) {
         await api.patch(`/api/scheduling/appointments/${editAppt.id}`, {
-          title: apptTitle, start_at: localToISO(apptStart), end_at: localToISO(apptEnd), notes: apptNotes || null, location: apptLocation || null, user_id: apptAgent,
+          title: apptTitle, start_at: localInputToISO(apptStart, businessTz), end_at: localInputToISO(apptEnd, businessTz), notes: apptNotes || null, location: apptLocation || null, user_id: apptAgent,
         });
       } else {
         await api.post('/api/scheduling/appointments', {
           user_id: apptAgent || user.id,
           title: apptTitle,
           appointment_type: apptType,
-          start_at: localToISO(apptStart),
-          end_at: localToISO(apptEnd),
+          start_at: localInputToISO(apptStart, businessTz),
+          end_at: localInputToISO(apptEnd, businessTz),
           contact_id: apptContact || null,
           notes: apptNotes || null,
           location: apptLocation || null,
@@ -208,8 +216,8 @@ export function SchedulingPage({
     try {
       await api.post('/api/scheduling/time-blocks', {
         user_id: selectedAgent || user.id,
-        start_at: new Date(blockStart).toISOString(),
-        end_at: new Date(blockEnd).toISOString(),
+        start_at: localInputToISO(blockStart, businessTz),
+        end_at: localInputToISO(blockEnd, businessTz),
         reason: blockReason,
         title: blockTitle || null,
       });
@@ -220,15 +228,38 @@ export function SchedulingPage({
     }
   };
 
-  const deleteBlock = async (id: string) => {
-    await api.delete(`/api/scheduling/time-blocks/${id}`);
-    reload();
+  const deleteBlock = async (b: TimeBlock) => {
+    const ok = await confirm({
+      title: 'Eliminar bloqueo',
+      message: `¿Eliminar el bloqueo "${b.title || b.reason}" (${fmt(b.start_at)} - ${fmt(b.end_at)})? Ese horario volverá a quedar libre para agendar.`,
+      confirmLabel: 'Eliminar bloqueo',
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      await api.delete(`/api/scheduling/time-blocks/${b.id}`);
+      reload();
+    } catch (err: any) {
+      setBanner({ kind: 'bad', text: err.message || 'No se pudo eliminar el bloqueo' });
+    }
+  };
+
+  const saveTimezone = async () => {
+    try {
+      const r = await api.put<{ timezone: string }>('/api/scheduling/business-settings', { timezone: tzDraft });
+      setBusinessTz(r.timezone);
+      setTzDraft(r.timezone);
+      setBanner({ kind: 'ok', text: 'Zona horaria guardada. La agenda, la IA y las automatizaciones usarán esta hora.' });
+      reload();
+    } catch (err: any) {
+      setBanner({ kind: 'bad', text: err.message || 'No se pudo guardar la zona horaria' });
+    }
   };
 
   // Schedule config
   const loadScheduleConfig = (uid: string) => {
     api.get<{ schedule: Record<string, { open: string; close: string }>; timezone: string; has_custom_schedule: boolean }>(`/api/scheduling/user-schedule/${uid}`)
-      .then((r) => { setScheduleData(r.schedule); setSchedTimezone(r.timezone); setHasCustom(r.has_custom_schedule); })
+      .then((r) => { setScheduleData(r.schedule); setHasCustom(r.has_custom_schedule); })
       .catch(() => {});
   };
 
@@ -243,7 +274,7 @@ export function SchedulingPage({
     const uid = configAgent || user.id;
     try {
       await api.put(`/api/scheduling/user-schedule/${uid}`, {
-        schedule_json: JSON.stringify({ timezone: schedTimezone, schedule: scheduleData }),
+        schedule_json: JSON.stringify({ timezone: businessTz, schedule: scheduleData }),
       });
       setBanner({ kind: 'ok', text: 'Horario guardado' });
       setHasCustom(true);
@@ -275,14 +306,18 @@ export function SchedulingPage({
   }, [ready]);
 
   // Calendar helpers
+  /** Minuto de inicio y fin (hora del negocio) dentro del día; null si no empieza ese día. */
+  const spanInDay = (startIso: string, endIso: string, dayDate: Date): [number, number] | null => {
+    if (dayKeyInTz(startIso, businessTz) !== fmtDate(dayDate)) return null;
+    const startMin = minutesInTz(startIso, businessTz);
+    const endMin = dayKeyInTz(endIso, businessTz) === fmtDate(dayDate) ? minutesInTz(endIso, businessTz) : 24 * 60;
+    return [startMin, endMin];
+  };
+
   const getApptStyle = (a: Appointment, dayDate: Date): React.CSSProperties | null => {
-    const start = new Date(a.start_at);
-    const end = new Date(a.end_at);
-    const dayStr = fmtDate(dayDate);
-    const apptDay = fmtDate(start);
-    if (apptDay !== dayStr) return null;
-    const startMin = start.getHours() * 60 + start.getMinutes();
-    const endMin = end.getHours() * 60 + end.getMinutes();
+    const span = spanInDay(a.start_at, a.end_at, dayDate);
+    if (!span) return null;
+    const [startMin, endMin] = span;
     const topOffset = ((startMin - HOURS[0] * 60) / 60) * 48;
     const height = ((endMin - startMin) / 60) * 48;
     if (height <= 0) return null;
@@ -290,11 +325,9 @@ export function SchedulingPage({
   };
 
   const getBlockStyle = (b: TimeBlock, dayDate: Date): React.CSSProperties | null => {
-    const start = new Date(b.start_at);
-    const end = new Date(b.end_at);
-    if (fmtDate(start) !== fmtDate(dayDate)) return null;
-    const startMin = start.getHours() * 60 + start.getMinutes();
-    const endMin = end.getHours() * 60 + end.getMinutes();
+    const span = spanInDay(b.start_at, b.end_at, dayDate);
+    if (!span) return null;
+    const [startMin, endMin] = span;
     const topOffset = ((startMin - HOURS[0] * 60) / 60) * 48;
     const height = ((endMin - startMin) / 60) * 48;
     if (height <= 0) return null;
@@ -303,7 +336,8 @@ export function SchedulingPage({
 
   const prevWeek = () => { const d = new Date(weekBase); d.setDate(d.getDate() - 7); setWeekBase(d); };
   const nextWeek = () => { const d = new Date(weekBase); d.setDate(d.getDate() + 7); setWeekBase(d); };
-  const goToday = () => setWeekBase(new Date());
+  const goToday = () => setWeekBase(todayInTz(businessTz));
+  const tzLabel = tzOptions.find((z) => z.value === businessTz)?.label || businessTz;
 
   return (
     <div className="app">
@@ -338,6 +372,7 @@ export function SchedulingPage({
                 <span style={{ fontSize: 13, fontWeight: 600 }}>
                   {weekDates[0].toLocaleDateString('es', { day: 'numeric', month: 'short' })} — {weekDates[6].toLocaleDateString('es', { day: 'numeric', month: 'short', year: 'numeric' })}
                 </span>
+                <span className="hint" style={{ fontSize: 12 }}>Horas en {tzLabel}</span>
                 {isAdmin && (
                   <select className="inp" style={{ width: 200, height: 34 }} value={selectedAgent} onChange={(e) => setSelectedAgent(e.target.value)}>
                     <option value="">Todos los agentes</option>
@@ -394,7 +429,7 @@ export function SchedulingPage({
                         const style = getBlockStyle(b, dayDate);
                         if (!style) return null;
                         return (
-                          <div key={b.id} style={style} onClick={() => deleteBlock(b.id)} title={`Bloqueado: ${b.title || b.reason}\nClick para eliminar`}>
+                          <div key={b.id} style={style} onClick={() => deleteBlock(b)} title={`Bloqueado: ${b.title || b.reason}\n${fmt(b.start_at)} - ${fmt(b.end_at)}\nClic para eliminar`}>
                             {b.title || b.reason}
                           </div>
                         );
@@ -409,6 +444,22 @@ export function SchedulingPage({
           {tab === 'config' && (
             <div className="scrollArea">
               <div style={{ maxWidth: 520 }}>
+                <div style={{ border: '1px solid var(--bd)', borderRadius: 8, padding: 12, marginBottom: 20 }}>
+                  <label className="fld">
+                    <span className="lbl">Zona horaria del negocio</span>
+                    <select className="inp" value={tzDraft} onChange={(e) => setTzDraft(e.target.value)} disabled={!isAdmin}>
+                      {!tzOptions.some((z) => z.value === tzDraft) && <option value={tzDraft}>{tzDraft}</option>}
+                      {tzOptions.map((z) => <option key={z.value} value={z.value}>{z.label}</option>)}
+                    </select>
+                  </label>
+                  <p className="hint" style={{ margin: '8px 0' }}>
+                    La usan la agenda, los horarios de atención, la IA al agendar, las automatizaciones y Google Calendar.
+                    {!isAdmin && ' Solo el dueño o un administrador puede cambiarla.'}
+                  </p>
+                  {isAdmin && (
+                    <button type="button" className="btn p" onClick={saveTimezone} disabled={tzDraft === businessTz}>Guardar zona horaria</button>
+                  )}
+                </div>
                 {isAdmin && (
                   <label className="fld" style={{ marginBottom: 16 }}>
                     <span className="lbl">Configurar horario de:</span>

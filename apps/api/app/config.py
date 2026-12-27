@@ -18,7 +18,7 @@ class Settings(BaseSettings):
     meta_ig_app_secret: str = ""
     meta_verify_token: str = ""
     meta_graph_url: str = "https://graph.facebook.com"
-    meta_graph_version: str = "v22.0"
+    meta_graph_version: str = "v27.0"
     redis_url: str = "redis://localhost:6379/0"
     # Vendedor IA (DeepSeek, API compatible con OpenAI). La clave se pone en el panel;
     # esta variable es solo respaldo.

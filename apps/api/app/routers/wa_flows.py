@@ -64,7 +64,7 @@ def create_flow(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    require_permission(user, "conversations", "create")
+    require_permission(user, "automations", "create")
     channel = db.get(Channel, req.channel_id)
     if not channel or channel.tenant_id != user.tenant_id:
         raise HTTPException(404, "Canal no encontrado")
@@ -89,7 +89,7 @@ def update_flow(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    require_permission(user, "conversations", "edit")
+    require_permission(user, "automations", "edit")
     flow = db.get(WhatsAppFlow, flow_id)
     if not flow or flow.tenant_id != user.tenant_id:
         raise HTTPException(404, "Flow no encontrado")
@@ -120,7 +120,7 @@ def delete_flow(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    require_permission(user, "conversations", "delete")
+    require_permission(user, "automations", "delete")
     flow = db.get(WhatsAppFlow, flow_id)
     if not flow or flow.tenant_id != user.tenant_id:
         raise HTTPException(404, "Flow no encontrado")
@@ -165,7 +165,7 @@ def compile_flow_endpoint(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    require_permission(user, "conversations", "edit")
+    require_permission(user, "automations", "edit")
     flow = db.get(WhatsAppFlow, flow_id)
     if not flow or flow.tenant_id != user.tenant_id:
         raise HTTPException(404, "Flow no encontrado")
@@ -185,7 +185,7 @@ def publish_flow(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    require_permission(user, "conversations", "edit")
+    require_permission(user, "automations", "edit")
     flow = db.get(WhatsAppFlow, flow_id)
     if not flow or flow.tenant_id != user.tenant_id:
         raise HTTPException(404, "Flow no encontrado")
@@ -258,7 +258,7 @@ def generate_flow_keys(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    require_permission(user, "conversations", "edit")
+    require_permission(user, "automations", "edit")
     flow = db.get(WhatsAppFlow, flow_id)
     if not flow or flow.tenant_id != user.tenant_id:
         raise HTTPException(404, "Flow no encontrado")
@@ -294,7 +294,7 @@ def sync_keys_to_meta(
     db: Session = Depends(get_db),
 ):
     """Upload the current RSA public key to Meta for this flow's channel."""
-    require_permission(user, "conversations", "edit")
+    require_permission(user, "automations", "edit")
     flow = db.get(WhatsAppFlow, flow_id)
     if not flow or flow.tenant_id != user.tenant_id:
         raise HTTPException(404, "Flow no encontrado")

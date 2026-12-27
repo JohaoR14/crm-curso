@@ -10,8 +10,17 @@ import type { DashboardData, Tenant, User } from '../../lib/types';
 
 type Tab = 'dashboard' | 'crm' | 'equipo';
 
+/** Zona horaria del negocio (la configura el propietario; por defecto Lima). */
+let businessTimeZone = 'America/Lima';
+
+/** "Hoy" en la zona horaria del negocio, no en UTC (en Lima, a las 8 p. m.
+ * UTC ya es mañana). Formato YYYY-MM-DD. */
 function todayStr() {
-  return new Date().toISOString().slice(0, 10);
+  try {
+    return new Intl.DateTimeFormat('en-CA', { timeZone: businessTimeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+  } catch {
+    return new Date().toISOString().slice(0, 10);
+  }
 }
 
 const TAB_LABELS: { value: Tab; label: string }[] = [
@@ -246,6 +255,7 @@ export function ReportsPage({
   const seg = useRoute()[1] as Tab | undefined;
   const tab: Tab = seg && TABS.includes(seg) ? seg : 'dashboard';
   const setTab = (t: Tab) => navigate(['reports', t]);
+  businessTimeZone = (tenant as { timezone?: string } | null)?.timezone || 'America/Lima';
   const [startDate, setStartDate] = useState(todayStr);
   const [endDate, setEndDate] = useState(todayStr);
   const [data, setData] = useState<DashboardData | null>(null);

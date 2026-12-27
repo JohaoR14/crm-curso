@@ -148,8 +148,8 @@ function NewUserModal({ profiles, onClose, onCreated }: { profiles: Profile[]; o
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (password.length < 4) {
-      setError('La contraseña debe tener al menos 4 caracteres');
+    if (password.length < 8) {
+      setError('La contraseña debe tener al menos 8 caracteres');
       return;
     }
     setSaving(true);
@@ -178,7 +178,7 @@ function NewUserModal({ profiles, onClose, onCreated }: { profiles: Profile[]; o
           </label>
           <label className="fld">
             <span className="lbl">Contraseña</span>
-            <PasswordInput className="inp" value={password} onChange={(e) => setPassword(e.target.value)} required minLength={4} />
+            <PasswordInput className="inp" value={password} onChange={(e) => setPassword(e.target.value)} required minLength={8} />
           </label>
           <label className="fld">
             <span className="lbl">Perfil</span>
@@ -210,8 +210,8 @@ function ResetPasswordModal({ userId, email, onClose, onDone }: { userId: string
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (password.length < 4) {
-      setError('La contraseña debe tener al menos 4 caracteres');
+    if (password.length < 8) {
+      setError('La contraseña debe tener al menos 8 caracteres');
       return;
     }
     setSaving(true);
@@ -237,14 +237,14 @@ function ResetPasswordModal({ userId, email, onClose, onDone }: { userId: string
         <form onSubmit={submit} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           <label className="fld">
             <span className="lbl">Nueva contraseña</span>
-            <PasswordInput className="inp" value={password} onChange={(e) => setPassword(e.target.value)} required minLength={4} autoFocus />
+            <PasswordInput className="inp" value={password} onChange={(e) => setPassword(e.target.value)} required minLength={8} autoFocus />
           </label>
           {error && <div className="banner bad">{error}</div>}
           <div className="row" style={{ gap: 8, justifyContent: 'flex-end' }}>
             <button type="button" className="btn" onClick={onClose}>
               Cancelar
             </button>
-            <button type="submit" className="btn p" disabled={saving || password.length < 4}>
+            <button type="submit" className="btn p" disabled={saving || password.length < 8}>
               Guardar contraseña
             </button>
           </div>

@@ -182,7 +182,9 @@ def test_webhook_verify_token_per_channel(two_tenants, monkeypatch):
     assert q(b["channel"], "global-tok").status_code == 200
 
 
-def test_channel_settings_never_return_secrets(two_tenants):
+def test_channel_settings_never_return_secrets(two_tenants, monkeypatch):
+    # La verificación con Meta (Graph API) se prueba aparte en test_meta_channels.py.
+    monkeypatch.setattr("app.routers.settings._verify_channel", lambda *a, **k: None)
     client, a, b = two_tenants
     ha = {"Authorization": f"Bearer {a['token']}"}
     r = client.put(f"/api/settings/channels/{a['channel'].id}", headers=ha, json={"phone_number_id": "111", "waba_id": "222", "access_token": "tok", "app_secret": "SUPER-SECRET", "verify_token": "my-verify"})

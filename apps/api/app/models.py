@@ -37,6 +37,8 @@ class Tenant(Base):
     business_hours_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("true"))
     google_oauth_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Zona horaria del negocio (agenda, IA, automatizaciones, Google Calendar)
+    timezone: Mapped[str] = mapped_column(String(64), default="America/Lima", server_default="America/Lima")
 
 
 class Profile(Base):

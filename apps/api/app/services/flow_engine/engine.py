@@ -7,7 +7,7 @@ import json
 import logging
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from ...models import (
@@ -106,11 +106,11 @@ def resume_flow(db: Session, execution: FlowExecution, incoming: Message) -> boo
 def _execute_from(db: Session, execution: FlowExecution, node: ConversationFlowNode) -> None:
     max_steps = 50
     current = node
-    logger.warning("_execute_from: starting at node %s type=%s flow_id=%s", node.id, node.type, execution.flow_id)
+    logger.debug("_execute_from: starting at node %s type=%s flow_id=%s", node.id, node.type, execution.flow_id)
 
     for _ in range(max_steps):
         handler = HANDLERS.get(current.type)
-        logger.warning("_execute_from: step node=%s type=%s handler=%s", current.id, current.type, handler is not None)
+        logger.debug("_execute_from: step node=%s type=%s handler=%s", current.id, current.type, handler is not None)
         if not handler:
             logger.warning("No handler for node type %s", current.type)
             execution.status = "failed"
@@ -175,7 +175,7 @@ def _find_next_node(db: Session, flow_id: str, source_node_id: str, handle: str)
             ConversationFlowEdge.flow_id == flow_id,
         )
     )
-    logger.warning("_find_next_node: flow=%s source=%s handle=%s total_edges=%s", flow_id, source_node_id, handle, total)
+    logger.debug("_find_next_node: flow=%s source=%s handle=%s total_edges=%s", flow_id, source_node_id, handle, total)
     edge = db.scalar(
         select(ConversationFlowEdge).where(
             ConversationFlowEdge.flow_id == flow_id,
@@ -183,17 +183,20 @@ def _find_next_node(db: Session, flow_id: str, source_node_id: str, handle: str)
             ConversationFlowEdge.source_handle == handle,
         )
     )
-    if not edge:
+    if not edge and handle != "timeout":
+        # Sin salida exacta: se usa cualquier otra salida del nodo, salvo la de
+        # "Sin respuesta" (timeout), que solo la toma el programador por reloj.
         edge = db.scalar(
             select(ConversationFlowEdge).where(
                 ConversationFlowEdge.flow_id == flow_id,
                 ConversationFlowEdge.source_node_id == source_node_id,
+                or_(ConversationFlowEdge.source_handle.is_(None), ConversationFlowEdge.source_handle != "timeout"),
             )
         )
     if not edge:
-        logger.warning("_find_next_node: no edge found")
+        logger.debug("_find_next_node: no edge found")
         return None
-    logger.warning("_find_next_node: found edge -> %s", edge.target_node_id)
+    logger.debug("_find_next_node: found edge -> %s", edge.target_node_id)
     return db.get(ConversationFlowNode, edge.target_node_id)
 
 

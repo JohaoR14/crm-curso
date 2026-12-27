@@ -40,6 +40,7 @@ class ProfilePermissions(BaseModel):
     crm: ModulePermissions = ModulePermissions()
     settings: ModulePermissions = ModulePermissions()
     scheduling: ModulePermissions = ModulePermissions()
+    automations: ModulePermissions = ModulePermissions()
 
 
 ProfileLevel = Literal["owner", "admin", "agent"]
@@ -157,6 +158,8 @@ class ChannelConfigOut(BaseModel):
     app_secret_own: bool = False
     meta_app_id: str | None = None
     phone_number: str | None = None
+    # Instagram: vencimiento del token (ISO 8601) si se conoce.
+    token_expires_at: str | None = None
 
 
 class ChannelConfigRequest(BaseModel):
@@ -166,6 +169,8 @@ class ChannelConfigRequest(BaseModel):
     waba_id: str | None = Field(default=None, max_length=200)
     app_secret: str | None = Field(default=None, max_length=200)
     verify_token: str | None = Field(default=None, max_length=200)
+    # PIN de verificación en dos pasos (6 dígitos) para registrar el número de WhatsApp. No se guarda.
+    two_step_pin: str | None = Field(default=None, pattern=r"^\d{6}$")
 
 
 class ChannelCreateRequest(BaseModel):

@@ -144,9 +144,10 @@ export function FlowEditorPage({ flowId, user, onBack }: { flowId: string; user:
   const activeScreen = screens[activeScreenIdx] || screens[0];
   const screenIds = useMemo(() => screens.map((s) => s.id), [screens]);
 
-  const save = useCallback(async () => {
+  const save = useCallback(async (): Promise<boolean> => {
     setSaving(true);
     const json = jsonMode ? rawJson : screensToFlowJson(screens, flowMode);
+    let ok = true;
     try {
       const updated = await api.put<WhatsAppFlowDetail>(`/api/wa-flows/${flowId}`, {
         flow_json: json,
@@ -157,8 +158,13 @@ export function FlowEditorPage({ flowId, user, onBack }: { flowId: string; user:
       setDirty(false);
       const result = await api.post<FlowValidationResult>(`/api/wa-flows/${flowId}/validate`);
       setValidation(result);
-    } catch { /* ignore */ }
+    } catch (err: unknown) {
+      ok = false;
+      const text = err instanceof Error && err.message ? err.message : 'Error desconocido';
+      setPublishMsg({ kind: 'bad', text: `No se pudo guardar el flow: ${text}` });
+    }
     setSaving(false);
+    return ok;
   }, [flowId, screens, jsonMode, rawJson, flowMode, routingRules]);
 
   const publish = useCallback(async () => {
@@ -166,7 +172,7 @@ export function FlowEditorPage({ flowId, user, onBack }: { flowId: string; user:
     setPublishingFlow(true);
     setPublishMsg(null);
     try {
-      if (dirty) await save();
+      if (dirty && !(await save())) return;
       await api.post(`/api/wa-flows/${flowId}/publish`);
       setPublishMsg({ kind: 'ok', text: 'Flow publicado exitosamente.' });
       setFlow((prev) => prev ? { ...prev, status: 'published' } : prev);

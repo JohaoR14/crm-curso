@@ -6,8 +6,8 @@ import {
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import { IconChevronLeft, IconPlay, IconPause } from '../../components/icons';
-import { api } from '../../lib/api';
-import type { User, ConversationFlowDetail, FlowNode as FNode, FlowEdge as FEdge, WhatsAppFlow } from '../../lib/types';
+import { api, ApiError } from '../../lib/api';
+import type { User, ConversationFlowDetail, FlowNode as FNode, FlowEdge as FEdge, MessageTemplate, WhatsAppFlow } from '../../lib/types';
 import { FlowNodeComponent } from './nodes/FlowNodeComponent';
 import { appFrameClass } from '../../lib/useTheme';
 
@@ -18,6 +18,7 @@ const NODE_TYPE_OPTIONS = [
   { type: 'send_buttons', label: 'Enviar botones', icon: '🔘' },
   { type: 'send_list', label: 'Enviar lista', icon: '📋' },
   { type: 'send_flow', label: 'Enviar Flow', icon: '📱' },
+  { type: 'send_template', label: 'Enviar plantilla', icon: '📨' },
   { type: 'schedule_appointment', label: 'Agendar cita', icon: '📅' },
   { type: 'wait', label: 'Esperar respuesta', icon: '⏳' },
   { type: 'wait_flow_response', label: 'Esperar resp. Flow', icon: '📲' },
@@ -47,6 +48,35 @@ function backendToEdges(edges: FEdge[]): Edge[] {
   }));
 }
 
+/** Separa "a, b ,c" en ["a","b","c"]. */
+function splitList(text: string): string[] {
+  return text.split(',').map((s) => s.trim()).filter(Boolean);
+}
+
+/** Campo de lista separada por comas. Guarda el texto tal cual se escribe (así
+ * se puede teclear la coma) y entrega al padre la lista ya separada. */
+function ListTextInput({ value, onChange, placeholder }: { value: string[]; onChange: (v: string[]) => void; placeholder?: string }) {
+  const [text, setText] = useState(value.join(', '));
+  useEffect(() => {
+    // Solo se re-sincroniza si el valor cambió desde afuera (no al teclear).
+    if (splitList(text).join('\u0000') !== value.join('\u0000')) setText(value.join(', '));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [value.join('\u0000')]);
+  return (
+    <input
+      value={text}
+      onChange={(e) => { setText(e.target.value); onChange(splitList(e.target.value)); }}
+      onBlur={() => setText(splitList(text).join(', '))}
+      placeholder={placeholder}
+      style={{ width: '100%', padding: '6px 8px', borderRadius: 8, border: '1px solid var(--border)', background: 'var(--bg)', color: 'var(--fg)', fontSize: 12, marginTop: 4 }}
+    />
+  );
+}
+
+function errText(err: unknown, fallback: string): string {
+  return err instanceof ApiError || err instanceof Error ? err.message || fallback : fallback;
+}
+
 function safeParse(json: string | null | undefined): Record<string, unknown> {
   if (!json) return {};
   try { return JSON.parse(json); } catch { return {}; }
@@ -66,6 +96,9 @@ export function AutomationEditorPage({ flowId, user, onBack }: {
   const [waFlows, setWaFlows] = useState<WhatsAppFlow[]>([]);
   const [triggerType, setTriggerType] = useState('');
   const [triggerConfig, setTriggerConfig] = useState<Record<string, unknown>>({});
+  const [templates, setTemplates] = useState<MessageTemplate[]>([]);
+  const [notice, setNotice] = useState<{ kind: 'ok' | 'bad'; text: string } | null>(null);
+  const [loadError, setLoadError] = useState('');
 
   useEffect(() => {
     api.get<ConversationFlowDetail>(`/api/automations/${flowId}`).then((data) => {
@@ -74,8 +107,9 @@ export function AutomationEditorPage({ flowId, user, onBack }: {
       setEdges(backendToEdges(data.edges));
       setTriggerType(data.trigger_type || '');
       setTriggerConfig(safeParse(data.trigger_config_json));
-    }).catch(() => {});
+    }).catch((err) => setLoadError(errText(err, 'No se pudo cargar la automatización')));
     api.get<WhatsAppFlow[]>('/api/wa-flows').then(setWaFlows).catch(() => {});
+    api.get<MessageTemplate[]>('/api/templates?approved_only=true').then(setTemplates).catch(() => {});
   }, [flowId]);
 
   const onNodesChange: OnNodesChange = useCallback(
@@ -143,6 +177,7 @@ export function AutomationEditorPage({ flowId, user, onBack }: {
   const handleSave = async () => {
     if (!flow) return;
     setSaving(true);
+    setNotice(null);
     try {
       await api.put(`/api/automations/${flowId}`, {
         trigger_type: triggerType || null,
@@ -166,22 +201,30 @@ export function AutomationEditorPage({ flowId, user, onBack }: {
       setFlow(saved);
       setNodes(backendToNodes(saved.nodes));
       setEdges(backendToEdges(saved.edges));
-    } catch { /* ignore */ }
+      setNotice({ kind: 'ok', text: 'Cambios guardados.' });
+    } catch (err) {
+      setNotice({ kind: 'bad', text: `No se pudo guardar: ${errText(err, 'error desconocido')}` });
+    }
     setSaving(false);
   };
 
   const handleToggle = async () => {
     if (!flow) return;
     const action = flow.status === 'active' ? 'deactivate' : 'activate';
+    setNotice(null);
     try {
       const updated = await api.post<ConversationFlowDetail>(`/api/automations/${flowId}/${action}`, {});
       setFlow((f) => f ? { ...f, status: updated.status } : f);
-    } catch { /* ignore */ }
+      setNotice({ kind: 'ok', text: action === 'activate' ? 'Automatización activada.' : 'Automatización pausada.' });
+    } catch (err) {
+      const verb = action === 'activate' ? 'activar' : 'pausar';
+      setNotice({ kind: 'bad', text: `No se pudo ${verb}: ${errText(err, 'error desconocido')}` });
+    }
   };
 
   const nodeTypes = useMemo(() => NODE_TYPES, []);
 
-  if (!flow) return <div style={{ padding: 32 }}>Cargando...</div>;
+  if (!flow) return <div style={{ padding: 32 }}>{loadError || 'Cargando...'}</div>;
 
   const statusLabel: Record<string, string> = { draft: 'Borrador', active: 'Activo', paused: 'Pausado' };
   const statusColor: Record<string, string> = { draft: 'var(--mu)', active: 'var(--ok)', paused: 'var(--bad)' };
@@ -206,6 +249,13 @@ export function AutomationEditorPage({ flowId, user, onBack }: {
         </button>
       </div>
 
+      {notice && (
+        <div role={notice.kind === 'bad' ? 'alert' : 'status'} style={{ padding: '8px 16px', fontSize: 13, background: notice.kind === 'ok' ? '#e8f5e9' : '#fce4ec', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', gap: 8 }}>
+          <span style={{ flex: 1, color: notice.kind === 'ok' ? '#2e7d32' : '#c62828' }}>{notice.kind === 'ok' ? '✓' : '✗'} {notice.text}</span>
+          <button onClick={() => setNotice(null)} aria-label="Cerrar aviso" style={{ background: 'none', border: 'none', cursor: 'pointer', fontWeight: 700, color: notice.kind === 'ok' ? '#2e7d32' : '#c62828', fontSize: 14 }}>×</button>
+        </div>
+      )}
+
       <div style={{ display: 'flex', flex: 1, overflow: 'hidden' }}>
         {/* Left: Node palette */}
         <div style={{
@@ -225,20 +275,21 @@ export function AutomationEditorPage({ flowId, user, onBack }: {
             <option value="always">Siempre</option>
           </select>
           {triggerType === 'keyword' && (
-            <input
-              value={(triggerConfig.keywords as string[] || []).join(', ')}
-              onChange={(e) => setTriggerConfig({ keywords: e.target.value.split(',').map((s) => s.trim()).filter(Boolean) })}
-              placeholder="palabra1, palabra2"
-              style={{ width: '100%', padding: '6px 8px', borderRadius: 8, border: '1px solid var(--border)', background: 'var(--bg)', color: 'var(--fg)', fontSize: 12, marginTop: 4 }}
-            />
+            <>
+              <ListTextInput
+                value={(triggerConfig.keywords as string[]) || []}
+                onChange={(v) => setTriggerConfig({ keywords: v })}
+                placeholder="precio, info, catálogo"
+              />
+              <p style={{ fontSize: 10, color: 'var(--fg2)', marginTop: 2 }}>Separa las palabras con comas.</p>
+            </>
           )}
           {triggerType === 'ad_referral' && (
             <>
-              <input
-                value={(triggerConfig.ad_ids as string[] || []).join(', ')}
-                onChange={(e) => setTriggerConfig({ ad_ids: e.target.value.split(',').map((s) => s.trim()).filter(Boolean) })}
+              <ListTextInput
+                value={(triggerConfig.ad_ids as string[]) || []}
+                onChange={(v) => setTriggerConfig({ ad_ids: v })}
                 placeholder="ID anuncio (vacío = todos)"
-                style={{ width: '100%', padding: '6px 8px', borderRadius: 8, border: '1px solid var(--border)', background: 'var(--bg)', color: 'var(--fg)', fontSize: 12, marginTop: 4 }}
               />
               <p style={{ fontSize: 10, color: 'var(--fg2)', marginTop: 2 }}>Separa IDs con comas. Vacío = cualquier anuncio.</p>
             </>
@@ -291,7 +342,7 @@ export function AutomationEditorPage({ flowId, user, onBack }: {
               <button onClick={() => setSelectedNode(null)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--fg2)', fontSize: 18 }}>×</button>
             </div>
             <div style={{ fontSize: 13, color: 'var(--fg2)' }}>
-              Tipo: <strong>{(selectedNode.data as { nodeType: string }).nodeType}</strong>
+              Tipo: <strong>{NODE_TYPE_OPTIONS.find((o) => o.type === (selectedNode.data as { nodeType: string }).nodeType)?.label ?? (selectedNode.data as { nodeType: string }).nodeType}</strong>
             </div>
 
             <NodeConfigEditor
@@ -299,6 +350,7 @@ export function AutomationEditorPage({ flowId, user, onBack }: {
               config={configDraft}
               onChange={setConfigDraft}
               waFlows={waFlows}
+              templates={templates}
             />
 
             <div style={{ display: 'flex', gap: 8 }}>
@@ -318,13 +370,28 @@ export function AutomationEditorPage({ flowId, user, onBack }: {
 }
 
 
-function NodeConfigEditor({ nodeType, config, onChange, waFlows }: {
+const TIMEOUT_HINT = (
+  <div style={{ padding: 8, background: 'var(--bg2)', borderRadius: 8, fontSize: 12, color: 'var(--fg2)' }}>
+    ⏰ Si el cliente no responde a tiempo, la automatización sigue por la salida <b style={{ color: '#f59e0b' }}>naranja (derecha, «Sin respuesta»)</b>. Si no la conectas, termina ahí.
+  </div>
+);
+
+function NodeConfigEditor({ nodeType, config, onChange, waFlows, templates }: {
   nodeType: string;
   config: Record<string, unknown>;
   onChange: (c: Record<string, unknown>) => void;
   waFlows: WhatsAppFlow[];
+  templates: MessageTemplate[];
 }) {
   const set = (key: string, val: unknown) => onChange({ ...config, [key]: val });
+
+  if (nodeType === 'send_list') {
+    return <SendListEditor config={config} onChange={onChange} />;
+  }
+
+  if (nodeType === 'send_template') {
+    return <SendTemplateEditor config={config} onChange={onChange} templates={templates} />;
+  }
 
   if (nodeType === 'send_text') {
     return (
@@ -360,6 +427,9 @@ function NodeConfigEditor({ nodeType, config, onChange, waFlows }: {
         {buttons.length < 3 && (
           <button onClick={() => set('buttons', [...buttons, { id: `btn_${buttons.length + 1}`, title: '' }])} style={{ fontSize: 12, color: 'var(--accent)', background: 'none', border: 'none', cursor: 'pointer' }}>+ Agregar botón</button>
         )}
+        <label style={{ fontSize: 13, display: 'block', marginTop: 8, marginBottom: 4 }}>Tiempo límite para responder (minutos)</label>
+        <input type="number" min={1} value={(config.timeout_minutes as number) || 60} onChange={(e) => set('timeout_minutes', parseInt(e.target.value) || 60)} style={{ width: '100%', padding: 6, borderRadius: 6, border: '1px solid var(--border)', background: 'var(--bg)', color: 'var(--fg)', fontSize: 13, marginBottom: 8 }} />
+        {TIMEOUT_HINT}
       </div>
     );
   }
@@ -369,6 +439,8 @@ function NodeConfigEditor({ nodeType, config, onChange, waFlows }: {
       { group: 'Respuesta del usuario', items: [
         { value: 'last_input', label: 'Último mensaje de texto', desc: 'Lo que el usuario escribió' },
         { value: 'last_button', label: 'Último botón presionado', desc: 'ID del botón que eligió' },
+        { value: 'last_list_id', label: 'Opción elegida en la lista', desc: 'ID de la fila que eligió' },
+        { value: 'timed_out', label: 'No respondió a tiempo', desc: 'True si venció el tiempo límite' },
       ]},
       { group: 'Respuesta de Flow (formulario)', items: [
         { value: 'flow_tipo', label: 'Campo "tipo" del flow', desc: 'Ej: compra, alquiler' },
@@ -406,6 +478,8 @@ function NodeConfigEditor({ nodeType, config, onChange, waFlows }: {
           <p style={{ fontSize: 11, color: 'var(--fg2)', marginTop: 4 }}>
             {currentVar === 'last_input' && 'El texto que el usuario escribió en su último mensaje.'}
             {currentVar === 'last_button' && 'El ID del botón que el usuario presionó (ej: btn_1).'}
+            {currentVar === 'last_list_id' && 'El ID de la fila de la lista que eligió (ej: row_1_2).'}
+            {currentVar === 'timed_out' && 'Vale True si la automatización llegó aquí por la salida «Sin respuesta».'}
             {currentVar.startsWith('flow_') && `Corresponde al campo "${currentVar.replace('flow_', '')}" de la respuesta del WhatsApp Flow.`}
             {!currentVar && 'Selecciona qué dato quieres evaluar para decidir el siguiente paso.'}
           </p>
@@ -436,6 +510,9 @@ function NodeConfigEditor({ nodeType, config, onChange, waFlows }: {
       <div>
         <label style={{ fontSize: 13, display: 'block', marginBottom: 4 }}>Minutos de espera</label>
         <input type="number" min={1} value={(config.delay_minutes as number) || 1} onChange={(e) => set('delay_minutes', parseInt(e.target.value) || 1)} style={{ width: '100%', padding: 6, borderRadius: 6, border: '1px solid var(--border)', background: 'var(--bg)', color: 'var(--fg)', fontSize: 13 }} />
+        <p style={{ fontSize: 11, color: 'var(--fg2)', marginTop: 4 }}>
+          La automatización se pausa y sigue sola cuando pasa el tiempo (el reloj se revisa cada 30 segundos). Los mensajes del cliente no la adelantan.
+        </p>
       </div>
     );
   }
@@ -484,6 +561,7 @@ function NodeConfigEditor({ nodeType, config, onChange, waFlows }: {
           <input type="number" min={1} value={(config.timeout_minutes as number) || 120} onChange={(e) => set('timeout_minutes', parseInt(e.target.value) || 120)} style={{ width: '100%', padding: 6, borderRadius: 6, border: '1px solid var(--border)', background: 'var(--bg)', color: 'var(--fg)', fontSize: 13 }} />
         </div>
         <div style={{ padding: 8, background: 'var(--bg2)', borderRadius: 8, fontSize: 12, color: 'var(--fg2)' }}>
+          ⏰ Si no lo completa a tiempo, sigue por la salida naranja «Sin respuesta».<br />
           💡 Al enviar el flow, la automatización <strong>espera</strong> la respuesta del usuario. Cuando responde, los datos quedan en variables como <code>{'{{flow_tipo}}'}</code>, <code>{'{{flow_nombre}}'}</code>, etc. Usa un nodo <strong>Condición</strong> después para ramificar.
         </div>
       </div>
@@ -551,6 +629,7 @@ function NodeConfigEditor({ nodeType, config, onChange, waFlows }: {
         <div style={{ padding: 8, background: 'var(--bg2)', borderRadius: 8, fontSize: 12, color: 'var(--fg2)' }}>
           💡 Usa este nodo si el flow se envió por otro medio (template, manual). Los datos de la respuesta quedan en <code>{'{{flow_campo}}'}</code>.
         </div>
+        {TIMEOUT_HINT}
       </div>
     );
   }
@@ -559,10 +638,137 @@ function NodeConfigEditor({ nodeType, config, onChange, waFlows }: {
     return (
       <div>
         <label style={{ fontSize: 13, display: 'block', marginBottom: 4 }}>Timeout (minutos)</label>
-        <input type="number" min={1} value={(config.timeout_minutes as number) || 60} onChange={(e) => set('timeout_minutes', parseInt(e.target.value) || 60)} style={{ width: '100%', padding: 6, borderRadius: 6, border: '1px solid var(--border)', background: 'var(--bg)', color: 'var(--fg)', fontSize: 13 }} />
+        <input type="number" min={1} value={(config.timeout_minutes as number) || 60} onChange={(e) => set('timeout_minutes', parseInt(e.target.value) || 60)} style={{ width: '100%', padding: 6, borderRadius: 6, border: '1px solid var(--border)', background: 'var(--bg)', color: 'var(--fg)', fontSize: 13, marginBottom: 8 }} />
+        {TIMEOUT_HINT}
       </div>
     );
   }
 
   return <p style={{ fontSize: 13, color: 'var(--fg2)' }}>Sin configuración adicional.</p>;
+}
+
+
+// ── Enviar lista ─────────────────────────────────────────────────────────────
+// Límites de WhatsApp Cloud API (Interactive list messages): cuerpo 4096,
+// encabezado y pie 60, botón 20, hasta 10 secciones (título 24, obligatorio) y
+// hasta 10 filas EN TOTAL (id 200, título 24, descripción 72).
+const LIST = { body: 4096, header: 60, footer: 60, button: 20, sections: 10, sectionTitle: 24, rows: 10, rowTitle: 24, rowDesc: 72 };
+
+type ListRow = { id: string; title: string; description?: string };
+type ListSection = { title: string; rows: ListRow[] };
+
+const fieldStyle = { width: '100%', padding: 6, borderRadius: 6, border: '1px solid var(--border)', background: 'var(--bg)', color: 'var(--fg)', fontSize: 13 } as const;
+
+function Counter({ value, max }: { value: string; max: number }) {
+  return <span style={{ fontSize: 10, color: value.length > max ? 'var(--bad)' : 'var(--fg2)', float: 'right' }}>{value.length}/{max}</span>;
+}
+
+function SendListEditor({ config, onChange }: { config: Record<string, unknown>; onChange: (c: Record<string, unknown>) => void }) {
+  const set = (key: string, val: unknown) => onChange({ ...config, [key]: val });
+  const sections: ListSection[] = Array.isArray(config.sections) ? (config.sections as ListSection[]) : [];
+  const totalRows = sections.reduce((n, s) => n + (s.rows?.length || 0), 0);
+  const text = (config.text as string) || '';
+  const buttonText = (config.button_text as string) || '';
+  const header = (config.header as string) || '';
+  const footer = (config.footer as string) || '';
+
+  const setSections = (next: ListSection[]) => set('sections', next);
+  const updateSection = (i: number, patch: Partial<ListSection>) => setSections(sections.map((s, j) => (j === i ? { ...s, ...patch } : s)));
+  const updateRow = (i: number, r: number, patch: Partial<ListRow>) =>
+    updateSection(i, { rows: sections[i].rows.map((row, k) => (k === r ? { ...row, ...patch } : row)) });
+  const nextRowId = () => {
+    const ids = new Set(sections.flatMap((s) => s.rows.map((r) => r.id)));
+    let n = totalRows + 1;
+    while (ids.has(`opcion_${n}`)) n += 1;
+    return `opcion_${n}`;
+  };
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <div>
+        <label style={{ fontSize: 13, display: 'block', marginBottom: 4 }}>Encabezado (opcional) <Counter value={header} max={LIST.header} /></label>
+        <input value={header} maxLength={LIST.header} onChange={(e) => set('header', e.target.value)} style={fieldStyle} />
+      </div>
+      <div>
+        <label style={{ fontSize: 13, display: 'block', marginBottom: 4 }}>Texto del mensaje <Counter value={text} max={LIST.body} /></label>
+        <textarea value={text} maxLength={LIST.body} rows={3} onChange={(e) => set('text', e.target.value)} placeholder="Elige una opción" style={{ ...fieldStyle, resize: 'vertical' }} />
+      </div>
+      <div>
+        <label style={{ fontSize: 13, display: 'block', marginBottom: 4 }}>Texto del botón <Counter value={buttonText} max={LIST.button} /></label>
+        <input value={buttonText} maxLength={LIST.button} onChange={(e) => set('button_text', e.target.value)} placeholder="Ver opciones" style={fieldStyle} />
+      </div>
+      <div>
+        <label style={{ fontSize: 13, display: 'block', marginBottom: 4 }}>Pie (opcional) <Counter value={footer} max={LIST.footer} /></label>
+        <input value={footer} maxLength={LIST.footer} onChange={(e) => set('footer', e.target.value)} style={fieldStyle} />
+      </div>
+
+      <div style={{ fontSize: 13, fontWeight: 600 }}>Secciones y opciones <span style={{ fontWeight: 400, color: totalRows > LIST.rows ? 'var(--bad)' : 'var(--fg2)', fontSize: 11 }}>({totalRows}/{LIST.rows} opciones)</span></div>
+      {sections.map((sec, i) => (
+        <div key={i} style={{ border: '1px solid var(--border)', borderRadius: 8, padding: 8, display: 'flex', flexDirection: 'column', gap: 6 }}>
+          <div style={{ display: 'flex', gap: 4 }}>
+            <input value={sec.title} maxLength={LIST.sectionTitle} onChange={(e) => updateSection(i, { title: e.target.value })} placeholder={`Título de la sección (máx. ${LIST.sectionTitle})`} style={{ ...fieldStyle, fontWeight: 600 }} />
+            <button onClick={() => setSections(sections.filter((_, j) => j !== i))} aria-label="Quitar sección" style={{ background: 'none', border: 'none', color: 'var(--bad)', cursor: 'pointer' }}>×</button>
+          </div>
+          {sec.rows.map((row, r) => (
+            <div key={r} style={{ display: 'flex', flexDirection: 'column', gap: 3, paddingLeft: 8, borderLeft: '2px solid var(--border)' }}>
+              <div style={{ display: 'flex', gap: 4 }}>
+                <input value={row.title} maxLength={LIST.rowTitle} onChange={(e) => updateRow(i, r, { title: e.target.value })} placeholder={`Opción (máx. ${LIST.rowTitle})`} style={fieldStyle} />
+                <button onClick={() => updateSection(i, { rows: sec.rows.filter((_, k) => k !== r) })} aria-label="Quitar opción" style={{ background: 'none', border: 'none', color: 'var(--bad)', cursor: 'pointer' }}>×</button>
+              </div>
+              <input value={row.description || ''} maxLength={LIST.rowDesc} onChange={(e) => updateRow(i, r, { description: e.target.value })} placeholder={`Descripción opcional (máx. ${LIST.rowDesc})`} style={{ ...fieldStyle, fontSize: 12 }} />
+              <span style={{ fontSize: 10, color: 'var(--fg2)' }}>ID: <code>{row.id}</code></span>
+            </div>
+          ))}
+          {totalRows < LIST.rows && (
+            <button onClick={() => updateSection(i, { rows: [...sec.rows, { id: nextRowId(), title: '' }] })} style={{ fontSize: 12, color: 'var(--accent)', background: 'none', border: 'none', cursor: 'pointer', textAlign: 'left' }}>+ Agregar opción</button>
+          )}
+        </div>
+      ))}
+      {sections.length < LIST.sections && totalRows < LIST.rows && (
+        <button onClick={() => setSections([...sections, { title: '', rows: [{ id: nextRowId(), title: '' }] }])} style={{ fontSize: 12, color: 'var(--accent)', background: 'none', border: 'none', cursor: 'pointer', textAlign: 'left' }}>+ Agregar sección</button>
+      )}
+      <div>
+        <label style={{ fontSize: 13, display: 'block', marginBottom: 4 }}>Tiempo límite para responder (minutos)</label>
+        <input type="number" min={1} value={(config.timeout_minutes as number) || 60} onChange={(e) => set('timeout_minutes', parseInt(e.target.value) || 60)} style={fieldStyle} />
+      </div>
+      <div style={{ padding: 8, background: 'var(--bg2)', borderRadius: 8, fontSize: 12, color: 'var(--fg2)' }}>
+        💡 WhatsApp permite hasta {LIST.rows} opciones en total. La opción elegida queda en <code>{'{{last_list_id}}'}</code> (su ID) y <code>{'{{last_input}}'}</code> (su título): usa un nodo <b>Condición</b> para ramificar.
+      </div>
+      {TIMEOUT_HINT}
+    </div>
+  );
+}
+
+// ── Enviar plantilla ─────────────────────────────────────────────────────────
+function SendTemplateEditor({ config, onChange, templates }: { config: Record<string, unknown>; onChange: (c: Record<string, unknown>) => void; templates: MessageTemplate[] }) {
+  const selected = templates.find((t) => t.id === config.template_id);
+  const values = (config.values as Record<string, string>) || {};
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <div>
+        <label style={{ fontSize: 13, display: 'block', marginBottom: 4 }}>Plantilla aprobada</label>
+        <select value={(config.template_id as string) || ''} onChange={(e) => onChange({ ...config, template_id: e.target.value, values: {} })} style={fieldStyle}>
+          <option value="">— Elegir —</option>
+          {templates.map((t) => <option key={t.id} value={t.id}>{t.name} ({t.language})</option>)}
+        </select>
+        {templates.length === 0 && (
+          <p style={{ fontSize: 11, color: 'var(--bad)', marginTop: 4 }}>No hay plantillas aprobadas. Sincronízalas en la sección Plantillas.</p>
+        )}
+      </div>
+      {selected && (
+        <>
+          <div style={{ whiteSpace: 'pre-wrap', fontSize: 12, background: 'var(--bg2)', borderRadius: 8, padding: 8 }}>{selected.body_text || '(sin texto)'}</div>
+          {selected.fields.map((f) => (
+            <div key={f.key}>
+              <label style={{ fontSize: 13, display: 'block', marginBottom: 4 }}>{f.label}</label>
+              <input value={values[f.key] ?? ''} placeholder={f.example || 'Texto o {{variable}}'} onChange={(e) => onChange({ ...config, values: { ...values, [f.key]: e.target.value } })} style={fieldStyle} />
+            </div>
+          ))}
+        </>
+      )}
+      <div style={{ padding: 8, background: 'var(--bg2)', borderRadius: 8, fontSize: 12, color: 'var(--fg2)' }}>
+        📨 Las plantillas se pueden enviar aunque hayan pasado más de 24 h desde el último mensaje del cliente. Puedes usar variables de la automatización, como <code>{'{{flow_nombre}}'}</code>. Solo WhatsApp.
+      </div>
+    </div>
+  );
 }

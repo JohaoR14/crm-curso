@@ -7,13 +7,14 @@ import { ReportsPage } from '../features/reports/ReportsPage';
 import { FlowsSection } from '../features/flows/FlowsSection';
 import { AutomationsSection } from '../features/automations/AutomationsSection';
 import { SchedulingSection } from '../features/scheduling/SchedulingSection';
+import { TemplatesPage } from '../features/templates/TemplatesPage';
 import { useAuth } from '../hooks/useAuth';
 import { can } from '../lib/permissions';
 import { navigate, useRoute } from '../lib/route';
 
-export type Page = 'conversations' | 'crm' | 'scheduling' | 'settings' | 'reports' | 'flows' | 'automations';
+export type Page = 'conversations' | 'crm' | 'scheduling' | 'settings' | 'reports' | 'flows' | 'automations' | 'templates';
 
-const PAGES: Page[] = ['conversations', 'crm', 'scheduling', 'settings', 'reports', 'flows', 'automations'];
+const PAGES: Page[] = ['conversations', 'crm', 'scheduling', 'settings', 'reports', 'flows', 'automations', 'templates'];
 
 export function App() {
   const { user, ready, needsSetup, login, setup } = useAuth();
@@ -44,10 +45,13 @@ export function App() {
   if (page === 'reports' && (user.role === 'owner' || user.role === 'admin')) {
     return <ReportsPage ready={ready} tenant={tenant} user={user} page={page} onNavigate={setPage} />;
   }
-  if (page === 'flows' && can(user, 'conversations', 'view')) {
+  if (page === 'flows' && can(user, 'automations', 'view')) {
     return <FlowsSection ready={ready} tenant={tenant} user={user} page={page} onNavigate={setPage} />;
   }
-  if (page === 'automations' && can(user, 'conversations', 'view')) {
+  if (page === 'templates' && can(user, 'conversations', 'view')) {
+    return <TemplatesPage ready={ready} tenant={tenant} user={user} page={page} onNavigate={setPage} />;
+  }
+  if (page === 'automations' && can(user, 'automations', 'view')) {
     return <AutomationsSection ready={ready} tenant={tenant} user={user} page={page} onNavigate={setPage} />;
   }
   return (

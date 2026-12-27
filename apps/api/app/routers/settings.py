@@ -1,5 +1,6 @@
 import logging
 import secrets as _secrets
+import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
@@ -14,7 +15,9 @@ from ..schemas import (
 )
 from ..secrets import decrypt_credentials, encrypt_credentials
 from ..services.api_keys import key_status, set_api_key
-from ..services.conversations import adapter_for
+from ..channel_adapters import MetaApiError, meta_error
+from ..services.conversations import ADAPTER_CLASSES, adapter_for
+from ..services.instagram_token import try_learn_expiry
 
 logger = logging.getLogger(__name__)
 
@@ -49,6 +52,7 @@ def _to_out(channel: Channel) -> ChannelConfigOut:
         app_secret_own=bool(credentials.get("app_secret")),
         meta_app_id=channel.meta_app_id,
         phone_number=channel.phone_number,
+        token_expires_at=credentials.get("token_expires_at") if channel.type == "instagram" else None,
     )
 
 
@@ -134,9 +138,54 @@ def webhook_info(user: User = Depends(get_current_user)):
     return WebhookInfoOut(verify_token=settings.meta_verify_token, signature_secret_configured=bool(settings.meta_app_secret))
 
 
+def _effective_app_secret(channel_type: str, values: dict) -> str:
+    settings = get_settings()
+    if values.get("app_secret"):
+        return values["app_secret"]
+    if channel_type == "instagram" and settings.meta_ig_app_secret:
+        return settings.meta_ig_app_secret
+    return settings.meta_app_secret
+
+
+def _verify_channel(channel: Channel, values: dict, two_step_pin: str | None = None) -> None:
+    """Comprueba con Meta que las credenciales funcionan y deja la cuenta suscrita a los webhooks.
+    Lanza MetaApiError con un mensaje en español si algo falla."""
+    account_key = "phone_number_id" if channel.type == "whatsapp" else "page_id"
+    adapter = ADAPTER_CLASSES[channel.type](values.get("access_token", ""), values.get(account_key, ""), values.get("app_secret"))
+    adapter.verify_credentials()
+    if channel.type == "whatsapp":
+        if two_step_pin:
+            adapter.register_phone(two_step_pin)
+            logger.info("Número %s registrado en la Cloud API (canal %s)", values.get("phone_number_id"), channel.id)
+        waba_id = values.get("waba_id")
+        callback_url = f"{_public_base_url()}/api/webhooks/{channel.id}"
+        verify_token = values.get("verify_token") or get_settings().meta_verify_token
+        try:
+            adapter.subscribe_waba(waba_id, callback_url, verify_token)
+            logger.info("WABA %s suscrita con URL propia para el canal %s", waba_id, channel.id)
+        except Exception:
+            # Meta valida la URL al registrarla (debe ser pública). Sin ella se cae a la suscripción
+            # simple; el servidor igual descarta eventos que no correspondan a este número.
+            logger.warning("Override de webhook falló para WABA %s; suscripción simple", waba_id, exc_info=True)
+            try:
+                adapter.subscribe_waba(waba_id)
+            except httpx.HTTPStatusError as exc:
+                raise meta_error(exc.response, "No se pudo suscribir la cuenta de WhatsApp Business (WABA) a los mensajes") from exc
+            except httpx.HTTPError as exc:
+                raise MetaApiError("No se pudo suscribir la WABA: no hubo conexión con Meta.") from exc
+    elif channel.type == "instagram":
+        adapter.subscribe_instagram()
+    else:
+        adapter.subscribe_page()
+
+
 @router.put("/channels/{channel_id}", response_model=ChannelConfigOut)
 def update_channel_settings(channel_id: str, data: ChannelConfigRequest, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    """Guarda las credenciales de Meta del canal (cifradas). Campos vacíos = no tocar."""
+    """Guarda las credenciales de Meta del canal (cifradas). Campos vacíos = no tocar.
+
+    Antes de guardar se verifica con Meta que el token sirve para esa cuenta y se suscribe la
+    cuenta a los webhooks (WABA, cuenta de Instagram o página). Si algo falla se responde 422 con
+    el motivo y no se guarda nada: el canal solo queda "active" si funciona."""
     require_permission(user, "settings", "edit")
     channel = _get_channel(db, user, channel_id)
     if channel.type == "whatsapp" and not data.phone_number_id:
@@ -146,9 +195,10 @@ def update_channel_settings(channel_id: str, data: ChannelConfigRequest, user: U
     if channel.type != "whatsapp" and not data.page_id:
         raise HTTPException(422, "Este canal requiere page_id")
     existing = decrypt_credentials(channel.credentials_encrypted) if channel.credentials_encrypted else {}
-    token = data.access_token if data.access_token else existing.get("access_token", "")
+    token = data.access_token.strip() if data.access_token and data.access_token.strip() else existing.get("access_token", "")
     if not token:
         raise HTTPException(422, "Se requiere un token de acceso")
+    token_changed = token != existing.get("access_token")
     values = {**existing, "access_token": token}
     # App Secret de la app de Meta (se usa para validar la firma de cada webhook). Vacío = no tocar.
     if data.app_secret and data.app_secret.strip():
@@ -158,34 +208,26 @@ def update_channel_settings(channel_id: str, data: ChannelConfigRequest, user: U
     if not values.get("verify_token") and not get_settings().meta_verify_token:
         values["verify_token"] = _new_verify_token()
     if data.page_id:
-        values["page_id"] = data.page_id
+        values["page_id"] = data.page_id.strip()
     if data.phone_number_id:
-        values["phone_number_id"] = data.phone_number_id
+        values["phone_number_id"] = data.phone_number_id.strip()
     if data.waba_id:
-        values["waba_id"] = data.waba_id
-    effective_secret = values.get("app_secret") or get_settings().meta_app_secret
-    if not effective_secret:
-        logger.warning("Canal %s guardado sin App Secret — se rechazarán los webhooks de Meta", channel.id)
+        values["waba_id"] = data.waba_id.strip()
+    if not _effective_app_secret(channel.type, values):
+        where = ("Meta for Developers → tu app → Instagram → Configuración de la API con inicio de sesión de Instagram → "
+                 "Clave secreta de la app de Instagram") if channel.type == "instagram" else "Meta for Developers → tu app → Configuración → Básica → Clave secreta de la app"
+        raise HTTPException(422, f"Falta la Clave secreta de la app: sin ella todos los mensajes que llegan se rechazan. Está en {where}.")
+    try:
+        _verify_channel(channel, values, data.two_step_pin)
+    except MetaApiError as exc:
+        logger.warning("Canal %s: la verificación con Meta falló: %s", channel.id, exc)
+        raise HTTPException(422, str(exc)) from exc
+    if channel.type == "instagram" and (token_changed or not values.get("token_saved_at")):
+        values = try_learn_expiry(values)
     channel.credentials_encrypted = encrypt_credentials(values)
     channel.status = "active"
     db.commit()
     db.refresh(channel)
-    if channel.type == "whatsapp" and data.waba_id:
-        try:
-            adapter = adapter_for(channel)
-            callback_url = f"{_public_base_url()}/api/webhooks/{channel.id}"
-            verify_token = values.get("verify_token") or get_settings().meta_verify_token
-            try:
-                adapter.subscribe_waba(data.waba_id, callback_url, verify_token)
-                logger.info("WABA %s subscribed with override URL for channel %s", data.waba_id, channel.id)
-            except Exception:
-                # Meta valida la URL al registrarla (debe ser pública). Sin ella se cae a la suscripción
-                # simple; el servidor igual descarta eventos que no correspondan a este número.
-                logger.warning("Override de webhook falló para WABA %s; suscripción simple", data.waba_id, exc_info=True)
-                adapter.subscribe_waba(data.waba_id)
-            logger.info("WABA %s subscribed_apps OK for channel %s", data.waba_id, channel.id)
-        except Exception:
-            logger.exception("Failed to subscribe WABA %s for channel %s", data.waba_id, channel.id)
     return _to_out(channel)
 
 

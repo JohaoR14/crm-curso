@@ -6,6 +6,7 @@ const TYPE_LABELS: Record<string, string> = {
   send_buttons: '🔘 Botones',
   send_list: '📋 Lista',
   send_flow: '📱 Enviar Flow',
+  send_template: '📨 Plantilla',
   schedule_appointment: '📅 Agendar cita',
   wait: '⏳ Esperar',
   wait_flow_response: '📲 Esperar Flow',
@@ -21,6 +22,7 @@ const TYPE_COLORS: Record<string, string> = {
   send_buttons: '#7c3aed',
   send_list: '#db2777',
   send_flow: '#075E54',
+  send_template: '#128C7E',
   schedule_appointment: '#0d9488',
   wait: '#f59e0b',
   wait_flow_response: '#075E54',
@@ -29,6 +31,9 @@ const TYPE_COLORS: Record<string, string> = {
   handoff: '#10b981',
   end: '#374151',
 };
+
+/** Nodos que esperan respuesta: tienen salida "Sin respuesta" (timeout). */
+const TIMEOUT_NODES = new Set(['wait', 'send_buttons', 'send_list', 'send_flow', 'wait_flow_response']);
 
 const handleStyle = (color: string) => ({
   background: color,
@@ -59,6 +64,11 @@ export function FlowNodeComponent({ data, selected }: NodeProps) {
   } else if (nodeType === 'schedule_appointment') {
     const types: Record<string, string> = { call: 'Llamada', visit: 'Visita', meeting: 'Reunión' };
     preview = `${types[(config.appointment_type as string) || 'call'] || 'Llamada'} · ${config.duration_minutes || 30}min · sin slots → derecha`;
+  } else if (nodeType === 'send_list' && Array.isArray(config.sections)) {
+    const rows = (config.sections as Array<{ rows?: Array<{ title: string }> }>).flatMap((sec) => sec.rows || []);
+    preview = rows.length ? `${rows.length} opciones: ${rows.map((r) => r.title).join(' | ')}` : '';
+  } else if (nodeType === 'send_template' && config.template_id) {
+    preview = 'Plantilla configurada';
   } else if (nodeType === 'delay') {
     preview = `${config.delay_minutes || 1} min`;
   } else if (nodeType === 'wait_flow_response') {
@@ -102,6 +112,9 @@ export function FlowNodeComponent({ data, selected }: NodeProps) {
           <Handle type="source" position={Position.Right} id="true" style={{ ...handleStyle('#22c55e'), top: '50%' }} />
           <Handle type="source" position={Position.Left} id="false" style={{ ...handleStyle('#ef4444'), top: '50%' }} />
         </>
+      )}
+      {TIMEOUT_NODES.has(nodeType) && (
+        <Handle type="source" position={Position.Right} id="timeout" title="Sin respuesta (tiempo límite)" style={{ ...handleStyle('#f59e0b'), top: '50%' }} />
       )}
       {nodeType === 'schedule_appointment' && (
         <Handle type="source" position={Position.Right} id="no_slots" style={{ ...handleStyle('#ef4444'), top: '50%' }} />

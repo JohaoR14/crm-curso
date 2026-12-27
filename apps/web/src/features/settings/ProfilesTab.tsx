@@ -9,6 +9,7 @@ const MODULE_LABELS: { key: keyof ProfilePermissions; label: string }[] = [
   { key: 'conversations', label: 'Conversaciones' },
   { key: 'crm', label: 'CRM' },
   { key: 'scheduling', label: 'Agenda' },
+  { key: 'automations', label: 'Automatizaciones' },
   { key: 'settings', label: 'Configuración' },
 ];
 
@@ -28,7 +29,7 @@ function permissionSummary(p: ProfilePermissions): string {
 
 function emptyPermissions(): ProfilePermissions {
   const mod = { view: false, create: false, edit: false, delete: false };
-  return { conversations: { ...mod }, crm: { ...mod }, settings: { ...mod }, scheduling: { ...mod } };
+  return { conversations: { ...mod }, crm: { ...mod }, settings: { ...mod }, scheduling: { ...mod }, automations: { ...mod } };
 }
 
 export function ProfilesTab({ currentUser }: { currentUser: User }) {

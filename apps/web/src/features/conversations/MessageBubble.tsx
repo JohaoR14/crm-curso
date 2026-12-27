@@ -229,6 +229,58 @@ function MediaDocument({ messageId, content }: { messageId: string; content: str
   );
 }
 
+function parseMeta(message: Message): Record<string, unknown> {
+  try {
+    const m = JSON.parse(message.metadata_json || '{}');
+    return m && typeof m === 'object' ? m : {};
+  } catch {
+    return {};
+  }
+}
+
+function humanizeKey(key: string): string {
+  const t = key.replace(/[_-]+/g, ' ').trim();
+  return t ? t.charAt(0).toUpperCase() + t.slice(1) : key;
+}
+
+function formatFlowValue(value: unknown): string {
+  if (typeof value === 'boolean') return value ? 'Sí' : 'No';
+  if (Array.isArray(value)) return value.map(formatFlowValue).join(', ');
+  if (value && typeof value === 'object') return JSON.stringify(value);
+  const text = value == null ? '' : String(value);
+  // Horario del flow de citas: slot_<usuario>_<inicio ISO>_<fin ISO>
+  if (text.startsWith('slot_')) {
+    const parts = text.split('_');
+    if (parts.length >= 4) {
+      const d = new Date(parts[2]);
+      if (!Number.isNaN(d.getTime())) {
+        const [date, time] = parts[2].split('T');
+        const [y, mo, da] = date.split('-');
+        return `${da}/${mo}/${y} ${(time || '').slice(0, 5)}`;
+      }
+    }
+  }
+  return text;
+}
+
+/** Respuesta de un WhatsApp Flow, legible: "Campo: valor". */
+function FlowResponse({ response }: { response: Record<string, unknown> }) {
+  const rows = Object.entries(response)
+    .filter(([k]) => k !== 'flow_token' && !k.startsWith('_'))
+    .map(([k, v]) => [humanizeKey(k), formatFlowValue(v)] as const)
+    .filter(([, v]) => v.trim() !== '');
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+      <div style={{ fontSize: 11, fontWeight: 600, opacity: 0.75, marginBottom: 2 }}>📋 Formulario respondido</div>
+      {rows.length === 0 ? <span>(sin datos)</span> : rows.map(([k, v]) => (
+        <div key={k} style={{ fontSize: 13, lineHeight: 1.4 }}>
+          <b>{k}:</b> {v}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function IconReply({ size = 14 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
@@ -329,9 +381,28 @@ export function MessageBubble({ message, onReply }: { message: Message; onReply?
         ) : message.message_subtype === 'sticker' ? (
           <MediaSticker messageId={message.id} />
         ) : message.message_subtype === 'document' ? (
-          <MediaDocument messageId={message.id} content={message.content === '[Documento]' ? (() => { try { const m = JSON.parse(message.metadata_json || '{}'); return m.filename || 'Documento'; } catch { return 'Documento'; } })() : message.content} />
+          (() => {
+            const meta = parseMeta(message);
+            const filename = typeof meta.filename === 'string' && meta.filename ? meta.filename : message.content === '[Documento]' ? 'Documento' : message.content;
+            const caption = message.content && message.content !== '[Documento]' && message.content !== filename ? message.content : '';
+            return (
+              <>
+                <MediaDocument messageId={message.id} content={filename} />
+                {caption && <div style={{ marginTop: 4, fontSize: 13, lineHeight: 1.4 }}>{caption}</div>}
+              </>
+            );
+          })()
+        ) : message.message_subtype === 'nfm_reply' && parseMeta(message).flow_response && typeof parseMeta(message).flow_response === 'object' ? (
+          <FlowResponse response={parseMeta(message).flow_response as Record<string, unknown>} />
+        ) : message.message_type === 'template' ? (
+          <>
+            <div style={{ fontSize: 11, fontWeight: 600, opacity: 0.75, marginBottom: 2 }}>
+              📋 Plantilla{typeof parseMeta(message).template_name === 'string' ? `: ${parseMeta(message).template_name as string}` : ''}
+            </div>
+            <span style={{ whiteSpace: 'pre-wrap' }}>{message.content}</span>
+          </>
         ) : (
-          message.content
+          <span style={{ whiteSpace: 'pre-wrap' }}>{message.content}</span>
         )}
       </div>
       <span className="mt">

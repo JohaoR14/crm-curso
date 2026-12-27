@@ -53,7 +53,7 @@ export function ContactsTable({
       <div className="empty card">
         <IconConversations size={32} />
         <h2 className="t2">Aún no tienes contactos</h2>
-        <p className="sub">Aparecerán cuando alguien te escriba, o puedes importarlos.</p>
+        <p className="sub">Aparecerán cuando alguien te escriba por WhatsApp, Instagram o Messenger, o cuando los crees con «Nuevo contacto».</p>
       </div>
     );
   }

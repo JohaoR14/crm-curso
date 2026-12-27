@@ -34,7 +34,7 @@ def _enrich(flow: ConversationFlow, db: Session) -> dict:
 
 @router.get("", response_model=list[ConversationFlowOut])
 def list_flows(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    require_permission(user, "conversations", "view")
+    require_permission(user, "automations", "view")
     flows = db.execute(
         select(ConversationFlow).where(ConversationFlow.tenant_id == user.tenant_id)
         .order_by(ConversationFlow.updated_at.desc())
@@ -48,7 +48,7 @@ def create_flow(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    require_permission(user, "conversations", "create")
+    require_permission(user, "automations", "create")
     flow = ConversationFlow(
         tenant_id=user.tenant_id,
         name=body.name,
@@ -78,7 +78,7 @@ def create_flow(
 
 @router.get("/{flow_id}", response_model=ConversationFlowDetailOut)
 def get_flow(flow_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    require_permission(user, "conversations", "view")
+    require_permission(user, "automations", "view")
     flow = db.get(ConversationFlow, flow_id)
     if not flow or flow.tenant_id != user.tenant_id:
         raise HTTPException(404)
@@ -101,7 +101,7 @@ def update_flow(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    require_permission(user, "conversations", "edit")
+    require_permission(user, "automations", "edit")
     flow = db.get(ConversationFlow, flow_id)
     if not flow or flow.tenant_id != user.tenant_id:
         raise HTTPException(404)
@@ -118,7 +118,7 @@ def update_flow(
 
 @router.delete("/{flow_id}", status_code=204)
 def delete_flow(flow_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    require_permission(user, "conversations", "delete")
+    require_permission(user, "automations", "delete")
     flow = db.get(ConversationFlow, flow_id)
     if not flow or flow.tenant_id != user.tenant_id:
         raise HTTPException(404)
@@ -134,7 +134,7 @@ def delete_flow(flow_id: str, user: User = Depends(get_current_user), db: Sessio
 
 @router.post("/{flow_id}/activate", response_model=ConversationFlowOut)
 def activate_flow(flow_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    require_permission(user, "conversations", "edit")
+    require_permission(user, "automations", "edit")
     flow = db.get(ConversationFlow, flow_id)
     if not flow or flow.tenant_id != user.tenant_id:
         raise HTTPException(404)
@@ -151,7 +151,7 @@ def activate_flow(flow_id: str, user: User = Depends(get_current_user), db: Sess
 
 @router.post("/{flow_id}/deactivate", response_model=ConversationFlowOut)
 def deactivate_flow(flow_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    require_permission(user, "conversations", "edit")
+    require_permission(user, "automations", "edit")
     flow = db.get(ConversationFlow, flow_id)
     if not flow or flow.tenant_id != user.tenant_id:
         raise HTTPException(404)
@@ -168,7 +168,7 @@ def save_canvas(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    require_permission(user, "conversations", "edit")
+    require_permission(user, "automations", "edit")
     flow = db.get(ConversationFlow, flow_id)
     if not flow or flow.tenant_id != user.tenant_id:
         raise HTTPException(404)
@@ -242,7 +242,7 @@ def list_executions(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    require_permission(user, "conversations", "view")
+    require_permission(user, "automations", "view")
     flow = db.get(ConversationFlow, flow_id)
     if not flow or flow.tenant_id != user.tenant_id:
         raise HTTPException(404)

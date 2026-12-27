@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { Page } from '../../app/App';
-import { IconAutomation, IconCalendar, IconChart, IconConversations, IconCrm, IconFlow, IconLogout, IconMoon, IconSettings, IconSidebar, IconSun } from '../icons';
+import { IconAutomation, IconCalendar, IconChart, IconConversations, IconCrm, IconFlow, IconLogout, IconMoon, IconSettings, IconSidebar, IconSun, IconCopy } from '../icons';
 import { clearToken } from '../../lib/api';
 import { can } from '../../lib/permissions';
 import { useTheme } from '../../lib/useTheme';
@@ -76,6 +76,7 @@ export function Sidebar({
   const canCrm = can(user, 'crm', 'view');
   const canScheduling = can(user, 'scheduling', 'view');
   const canSettings = can(user, 'settings', 'view');
+  const canAutomations = can(user, 'automations', 'view');
 
   const navClasses = ['side'];
   if (collapsed) navClasses.push('collapsed');
@@ -127,19 +128,30 @@ export function Sidebar({
           </button>
         ))}
 
-      <button type="button" className="nav" aria-current={page === 'flows' ? 'page' : 'false'} title={collapsed ? 'Flows' : undefined} onClick={() => handleNavigate('flows')}>
-        <IconFlow />
-        {showLabels && <span className="sp">Flows</span>}
-      </button>
-      <button type="button" className="nav" aria-current={page === 'automations' ? 'page' : 'false'} title={collapsed ? 'Automatizaciones' : undefined} onClick={() => handleNavigate('automations')}>
-        <IconAutomation />
-        {showLabels && <span className="sp">Automatizaciones</span>}
-      </button>
+      {canAutomations && (
+        <>
+        <button type="button" className="nav" aria-current={page === 'flows' ? 'page' : 'false'} title={collapsed ? 'Flows' : undefined} onClick={() => handleNavigate('flows')}>
+          <IconFlow />
+          {showLabels && <span className="sp">Flows</span>}
+        </button>
+        <button type="button" className="nav" aria-current={page === 'automations' ? 'page' : 'false'} title={collapsed ? 'Automatizaciones' : undefined} onClick={() => handleNavigate('automations')}>
+          <IconAutomation />
+          {showLabels && <span className="sp">Automatizaciones</span>}
+        </button>
+        </>
+      )}
 
       {canScheduling && (
         <button type="button" className="nav" aria-current={page === 'scheduling' ? 'page' : 'false'} title={collapsed ? 'Agenda' : undefined} onClick={() => handleNavigate('scheduling')}>
           <IconCalendar />
           {showLabels && <span className="sp">Agenda</span>}
+        </button>
+      )}
+
+      {can(user, 'conversations', 'view') && (
+        <button type="button" className="nav" aria-current={page === 'templates' ? 'page' : 'false'} title={collapsed ? 'Plantillas' : undefined} onClick={() => handleNavigate('templates')}>
+          <IconCopy />
+          {showLabels && <span className="sp">Plantillas</span>}
         </button>
       )}
 

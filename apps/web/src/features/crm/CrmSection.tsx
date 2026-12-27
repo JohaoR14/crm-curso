@@ -3,6 +3,7 @@ import type { Tenant, User } from '../../lib/types';
 import { ContactDetailPage } from './ContactDetailPage';
 import { ContactsPage } from './ContactsPage';
 import { navigate, useRoute } from '../../lib/route';
+import { openContactChat } from './openContactChat';
 
 export function CrmSection({
   ready,
@@ -32,7 +33,7 @@ export function CrmSection({
         onNavigate={onNavigate}
         contactId={selectedContactId}
         onBack={() => setSelectedContactId(null)}
-        onOpenChat={() => onNavigate('conversations')}
+        onOpenChat={() => { void openContactChat(selectedContactId); }}
         onOpenConversation={onOpenConversation}
       />
     );

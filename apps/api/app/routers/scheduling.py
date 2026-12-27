@@ -1,14 +1,16 @@
 """Scheduling / Agenda endpoints."""
 import json
 import logging
-from datetime import date, datetime
+from datetime import date, datetime, timedelta, timezone as dt_timezone
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..auth import get_current_user
 from ..db import get_db
-from ..models import Appointment, GoogleCalendarConnection, TimeBlock, User, UserSchedule, utcnow
+from pydantic import BaseModel
+
+from ..models import Appointment, GoogleCalendarConnection, Tenant, TimeBlock, User, UserSchedule, utcnow
 
 logger = logging.getLogger(__name__)
 from ..permissions import module_gate, get_level
@@ -18,6 +20,9 @@ from ..schemas import (
 )
 from ..services.scheduling import (
     check_overlap, create_appointment, get_available_slots_multi_day, get_effective_schedule,
+)
+from ..services.timezones import (
+    SUPPORTED_TIMEZONES, as_utc, get_tenant_timezone_name, get_tenant_tz, is_valid_timezone,
 )
 from ..services.google_calendar import (
     delete_google_event, get_auth_url, exchange_code, sync_appointment_to_google, sync_from_google,
@@ -37,14 +42,63 @@ def _appointment_out(appt: Appointment) -> AppointmentOut:
         contact_phone=appt.contact.phone or appt.contact.phone_e164 if appt.contact else None,
         title=appt.title,
         appointment_type=appt.appointment_type,
-        start_at=appt.start_at,
-        end_at=appt.end_at,
+        start_at=as_utc(appt.start_at),
+        end_at=as_utc(appt.end_at),
         status=appt.status,
         notes=appt.notes,
         location=appt.location,
         booked_via=appt.booked_via,
         created_at=appt.created_at,
     )
+
+
+def _block_out(block: TimeBlock) -> TimeBlockOut:
+    out = TimeBlockOut.model_validate(block)
+    out.start_at = as_utc(out.start_at)
+    out.end_at = as_utc(out.end_at)
+    return out
+
+
+def _day_start_utc(db: Session, tenant_id: str, d: date) -> datetime:
+    """Medianoche del día `d` en la zona horaria del negocio, expresada en UTC."""
+    tz = get_tenant_tz(db, tenant_id)
+    return datetime(d.year, d.month, d.day, tzinfo=tz).astimezone(dt_timezone.utc)
+
+
+# --- Ajustes de la agenda (zona horaria del negocio) ---
+
+class BusinessSettingsUpdate(BaseModel):
+    timezone: str
+
+
+def _business_settings(db: Session, tenant_id: str) -> dict:
+    return {
+        "timezone": get_tenant_timezone_name(db, tenant_id),
+        "timezones": [{"value": v, "label": l} for v, l in SUPPORTED_TIMEZONES],
+    }
+
+
+@router.get("/business-settings")
+def get_business_settings(user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> dict:
+    return _business_settings(db, user.tenant_id)
+
+
+@router.put("/business-settings")
+def update_business_settings(
+    data: BusinessSettingsUpdate,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    if get_level(user) not in ("owner", "admin"):
+        raise HTTPException(403, "Solo el dueño o un administrador puede cambiar la zona horaria")
+    if not is_valid_timezone(data.timezone):
+        raise HTTPException(422, "Zona horaria no válida")
+    tenant = db.get(Tenant, user.tenant_id)
+    if not tenant:
+        raise HTTPException(404, "Negocio no encontrado")
+    tenant.timezone = data.timezone
+    db.commit()
+    return _business_settings(db, user.tenant_id)
 
 
 # --- Appointments ---
@@ -65,11 +119,9 @@ def list_appointments(
     elif user_id:
         query = query.where(Appointment.user_id == user_id)
     if date_from:
-        query = query.where(Appointment.start_at >= datetime(date_from.year, date_from.month, date_from.day))
+        query = query.where(Appointment.start_at >= _day_start_utc(db, user.tenant_id, date_from))
     if date_to:
-        from datetime import timedelta
-        dt = date_to + timedelta(days=1)
-        query = query.where(Appointment.start_at < datetime(dt.year, dt.month, dt.day))
+        query = query.where(Appointment.start_at < _day_start_utc(db, user.tenant_id, date_to + timedelta(days=1)))
     if status:
         query = query.where(Appointment.status == status)
     if contact_id:
@@ -121,9 +173,15 @@ def update_appointment(
     if get_level(user) == "agent" and appt.user_id != user.id:
         raise HTTPException(403, "No tienes acceso a esta cita")
 
+    if data.start_at is not None:
+        data.start_at = as_utc(data.start_at)
+    if data.end_at is not None:
+        data.end_at = as_utc(data.end_at)
     if data.start_at is not None or data.end_at is not None:
-        new_start = data.start_at or appt.start_at
-        new_end = data.end_at or appt.end_at
+        new_start = data.start_at or as_utc(appt.start_at)
+        new_end = data.end_at or as_utc(appt.end_at)
+        if new_end <= new_start:
+            raise HTTPException(422, "La hora de fin debe ser posterior a la de inicio")
         target_user = data.user_id or appt.user_id
         if check_overlap(db, user.tenant_id, target_user, new_start, new_end, exclude_id=appt.id):
             raise HTTPException(409, "El horario seleccionado ya está ocupado")
@@ -198,13 +256,11 @@ def list_time_blocks(
     elif user_id:
         query = query.where(TimeBlock.user_id == user_id)
     if date_from:
-        query = query.where(TimeBlock.end_at >= datetime(date_from.year, date_from.month, date_from.day))
+        query = query.where(TimeBlock.end_at >= _day_start_utc(db, user.tenant_id, date_from))
     if date_to:
-        from datetime import timedelta
-        dt = date_to + timedelta(days=1)
-        query = query.where(TimeBlock.start_at < datetime(dt.year, dt.month, dt.day))
+        query = query.where(TimeBlock.start_at < _day_start_utc(db, user.tenant_id, date_to + timedelta(days=1)))
     query = query.order_by(TimeBlock.start_at)
-    return [TimeBlockOut.model_validate(b) for b in db.scalars(query).all()]
+    return [_block_out(b) for b in db.scalars(query).all()]
 
 
 @router.post("/time-blocks", status_code=201)
@@ -223,15 +279,15 @@ def create_time_block(
     block = TimeBlock(
         tenant_id=user.tenant_id,
         user_id=data.user_id,
-        start_at=data.start_at,
-        end_at=data.end_at,
+        start_at=as_utc(data.start_at),
+        end_at=as_utc(data.end_at),
         reason=data.reason,
         title=data.title,
     )
     db.add(block)
     db.commit()
     db.refresh(block)
-    return TimeBlockOut.model_validate(block)
+    return _block_out(block)
 
 
 @router.delete("/time-blocks/{block_id}")

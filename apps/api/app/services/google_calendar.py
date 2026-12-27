@@ -126,11 +126,14 @@ def sync_appointment_to_google(db: Session, appointment: Appointment) -> str | N
 
     calendar_id = conn.calendar_id or "primary"
     contact_name = appointment.contact.name if appointment.contact else "Cliente"
+    # Hora con su desfase explícito + la zona horaria del negocio (las fechas se guardan en UTC).
+    from .timezones import as_utc, get_tenant_tz
+    tz = get_tenant_tz(db, appointment.tenant_id)
     event_body = {
         "summary": f"{appointment.title} - {contact_name}",
         "description": appointment.notes or "",
-        "start": {"dateTime": appointment.start_at.isoformat(), "timeZone": "America/Lima"},
-        "end": {"dateTime": appointment.end_at.isoformat(), "timeZone": "America/Lima"},
+        "start": {"dateTime": as_utc(appointment.start_at).astimezone(tz).isoformat(), "timeZone": tz.key},
+        "end": {"dateTime": as_utc(appointment.end_at).astimezone(tz).isoformat(), "timeZone": tz.key},
         "reminders": {"useDefault": True},
     }
     if appointment.location:

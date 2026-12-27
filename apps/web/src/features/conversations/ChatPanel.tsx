@@ -32,7 +32,7 @@ export function ChatPanel({
   const [tagPickerOpen, setTagPickerOpen] = useState(false);
   const [agents, setAgents] = useState<UserListItem[]>([]);
   const [replyTo, setReplyTo] = useState<import('../../lib/types').Message | null>(null);
-  const { messages, send, patch } = useConversation(ready, conversation, onPatched);
+  const { messages, send, patch, refresh: refreshMessages } = useConversation(ready, conversation, onPatched);
   const canAssign = can(user, 'conversations', 'edit');
 
   useEffect(() => {
@@ -174,7 +174,7 @@ export function ChatPanel({
       </div>
 
       {conversation.status !== 'closed' ? (
-        <Composer conversation={conversation} replyTo={replyTo} onCancelReply={() => setReplyTo(null)} onSend={send} />
+        <Composer conversation={conversation} replyTo={replyTo} onCancelReply={() => setReplyTo(null)} onSend={send} onExtraSent={() => { refreshMessages(); onPatched({ ...conversation, ai_active: false }); }} />
       ) : (
         <div style={{ padding: '14px 24px', textAlign: 'center', color: 'var(--mu)', fontSize: 13, borderTop: '1px solid var(--bd)', background: 'var(--sf)' }}>
           Conversación cerrada · Presiona <b>Reabrir</b> para continuar.

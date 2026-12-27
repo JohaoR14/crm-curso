@@ -22,7 +22,8 @@ def sync_templates_from_meta(db: Session, channel: Channel) -> int:
 
     if not waba_id:
         logger.warning("No WABA ID for channel %s, cannot sync templates", channel.id)
-        return 0
+        from fastapi import HTTPException
+        raise HTTPException(422, "El canal no tiene el ID de la cuenta de WhatsApp Business (WABA ID). Agrégalo en Configuración → Canales.")
 
     import httpx
     url = f"{host}/{version}/{waba_id}/message_templates"
@@ -33,7 +34,13 @@ def sync_templates_from_meta(db: Session, channel: Channel) -> int:
         resp = httpx.get(url, headers=headers, timeout=30)
         if resp.status_code != 200:
             logger.error("Template sync failed: %s %s", resp.status_code, resp.text[:500])
-            break
+            from fastapi import HTTPException
+            try:
+                meta_msg = resp.json().get("error", {}).get("message") or resp.text[:200]
+            except ValueError:
+                meta_msg = resp.text[:200]
+            db.rollback()
+            raise HTTPException(502, f"Meta respondió {resp.status_code}: {meta_msg}")
         data = resp.json()
         for tpl in data.get("data", []):
             existing = db.scalar(

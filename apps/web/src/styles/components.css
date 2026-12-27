@@ -861,13 +861,14 @@ select.chip option {
   gap: 14px;
   overflow-y: auto;
 }
+/* Bloque normal (no flex): el texto con <b>, <a> o <code> fluye como un párrafo.
+   Con display:flex cada trozo de texto y cada <b> se volvía una columna. Los botones dentro
+   de un aviso (FlowListPage, UsersTab) son inline y llevan su propio margen. */
 .banner {
-  display: flex;
-  gap: 10px;
+  display: block;
   padding: 10px 12px;
   border-radius: 10px;
   font-size: 13px;
-  align-items: flex-start;
   line-height: 1.4;
 }
 .banner.ok {

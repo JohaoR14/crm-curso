@@ -139,6 +139,15 @@ def process_webhook(channel_id: str, payload: dict, webhook_event_id: str | None
                 if replied:
                     reply_to_id = replied.id
             import json as _json
+            media_url = incoming.metadata.get("media_url") if incoming.metadata else None
+            if media_url and not incoming.metadata.get("media_id"):
+                # Instagram / Messenger: la URL de la CDN caduca; se guarda una copia ya mismo.
+                from .inbound_media import store_inbound_media
+                stored = store_inbound_media(media_url)
+                if stored:
+                    incoming.metadata["media_id"], incoming.metadata["mime_type"] = stored
+                else:
+                    incoming.metadata["media_id"] = media_url
             metadata_json = _json.dumps(incoming.metadata) if incoming.metadata else None
             if incoming.interactive_reply:
                 metadata_json = _json.dumps({**(incoming.metadata or {}), "interactive_reply": incoming.interactive_reply})
@@ -165,6 +174,19 @@ def process_webhook(channel_id: str, payload: dict, webhook_event_id: str | None
             conversation.needs_attention = True
             db.add(message)
             db.flush()
+            flow_response = (incoming.metadata or {}).get("flow_response") if incoming.nfm_reply else None
+            if isinstance(flow_response, dict) and flow_response:
+                # Respuesta de un WhatsApp Flow: se muestra legible en el chat
+                # ("Campo: valor") y se copia a los atributos del contacto.
+                try:
+                    from .flow_engine.flow_responses import readable_fields, save_flow_response_to_contact
+                    lines = [f"{k}: {v}" for k, v in readable_fields(flow_response)]
+                    if lines:
+                        message.content = "\n".join(lines)
+                        conversation.last_message_preview = message.content[:500]
+                    save_flow_response_to_contact(db, channel.tenant_id, contact.id, flow_response)
+                except Exception:
+                    logger.exception("No se pudo guardar la respuesta del Flow en el contacto %s", contact.id)
             if incoming.message_subtype == "audio" and incoming.metadata.get("media_id"):
                 try:
                     audio_bytes, audio_ct = adapter.download_media(incoming.metadata["media_id"])

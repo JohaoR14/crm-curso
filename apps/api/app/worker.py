@@ -5,9 +5,27 @@ start Dramatiq with this module and route webhook/outbound jobs through these ac
 """
 import dramatiq
 from dramatiq.brokers.redis import RedisBroker
+from dramatiq.middleware import Middleware
 from .config import get_settings
 
+
+class PeriodicSchedulerMiddleware(Middleware):
+    """Arranca el programador de tareas periódicas (app/scheduler.py) cuando
+    cada proceso del worker termina de iniciar. La lista de tareas está en
+    ``app.scheduler.PERIODIC_TASKS``; un candado en Redis evita que corran
+    dos veces aunque Dramatiq levante varios procesos."""
+
+    def after_worker_boot(self, broker, worker):
+        from .scheduler import scheduler
+        scheduler.start()
+
+    def before_worker_shutdown(self, broker, worker):
+        from .scheduler import scheduler
+        scheduler.stop()
+
+
 broker = RedisBroker(url=get_settings().redis_url)
+broker.add_middleware(PeriodicSchedulerMiddleware())
 dramatiq.set_broker(broker)
 
 
@@ -36,22 +54,7 @@ def sync_google_calendars() -> None:
 
 @dramatiq.actor(max_retries=1, min_backoff=5000, max_backoff=30000)
 def check_flow_expirations() -> None:
-    from sqlalchemy import select
-    from .db import get_db
-    from .models import FlowExecution, utcnow
-
-    db = next(get_db())
-    try:
-        now = utcnow()
-        expired = db.execute(
-            select(FlowExecution).where(
-                FlowExecution.status.in_(["running", "waiting"]),
-                FlowExecution.expires_at <= now,
-            )
-        ).scalars().all()
-        for ex in expired:
-            ex.status = "expired"
-        if expired:
-            db.commit()
-    finally:
-        db.close()
+    """Se mantiene por compatibilidad (encolable a mano). El programador de
+    app/scheduler.py ya llama a la misma lógica cada 30 s."""
+    from .services.flow_engine.timers import run_flow_timers
+    run_flow_timers()

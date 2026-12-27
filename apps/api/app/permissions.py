@@ -2,7 +2,7 @@ import json
 from fastapi import Depends, HTTPException, Request
 from .models import User
 
-MODULES = ["conversations", "crm", "settings", "scheduling"]
+MODULES = ["conversations", "crm", "settings", "scheduling", "automations"]
 ACTIONS = ["view", "create", "edit", "delete"]
 
 ProfileLevel = str  # "owner" | "admin" | "agent"
@@ -26,6 +26,8 @@ DEFAULT_PROFILES: dict[str, dict] = {
             "crm": {"view": True, "create": False, "edit": False, "delete": False},
             "settings": {"view": False, "create": False, "edit": False, "delete": False},
             "scheduling": {"view": True, "create": True, "edit": True, "delete": False},
+            # Automatizaciones y WhatsApp Flows: el Vendedor no las ve ni las edita.
+            "automations": {"view": False, "create": False, "edit": False, "delete": False},
         },
     },
 }
@@ -40,15 +42,21 @@ def _raw_permissions(user: User) -> dict:
     return {m: dict(a) for m, a in DEFAULT_PROFILES.get(user.role, DEFAULT_PROFILES["agent"])["permissions"].items()}
 
 
-def get_permissions(user: User) -> dict:
-    """Permisos del perfil, completados con los valores por defecto del nivel
-    (perfiles creados antes de que existiera un módulo)."""
-    perms = _raw_permissions(user)
-    level = get_level(user)
+def fill_default_permissions(perms: dict, level: str) -> dict:
+    """Completa los módulos que falten (perfiles creados antes de que existiera
+    un módulo, p. ej. "automations") con los valores por defecto del nivel."""
+    perms = dict(perms or {})
     defaults = DEFAULT_PROFILES.get(level, DEFAULT_PROFILES["agent"])["permissions"]
     for resource in MODULES:
         if resource not in perms:
             perms[resource] = dict(defaults.get(resource, {}))
+    return perms
+
+
+def get_permissions(user: User) -> dict:
+    """Permisos del perfil, completados con los valores por defecto del nivel
+    (perfiles creados antes de que existiera un módulo)."""
+    perms = fill_default_permissions(_raw_permissions(user), get_level(user))
     return {k: v for k, v in perms.items() if k in MODULES}
 
 

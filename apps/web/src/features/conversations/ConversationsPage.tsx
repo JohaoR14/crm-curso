@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Page } from '../../app/App';
 import { Sidebar } from '../../components/layout/Sidebar';
 import { MobileTopbar } from '../../components/layout/MobileTopbar';
@@ -42,6 +42,9 @@ export function ConversationsPage({
   // The open conversation lives in the URL (#/conversations/<id>) so a reload
   // or "Ir a la conversación" from the CRM lands on the same chat.
   const routeConversationId = useRoute()[1] ?? null;
+  // Si el chat pedido desde el CRM está cerrado no sale en "Todas": se prueba
+  // una vez con el filtro "Cerradas".
+  const triedClosedFor = useRef<string | null>(null);
 
   useEffect(() => {
     if (!routeConversationId) {
@@ -53,8 +56,13 @@ export function ConversationsPage({
     if (match) {
       setSelected(match);
       setMobileView('chat');
+    } else if (conversations.length > 0 && sub !== 'closed' && triedClosedFor.current !== routeConversationId) {
+      triedClosedFor.current = routeConversationId;
+      api.get<Conversation[]>('/api/conversations?status=closed').then((closed) => {
+        if (closed.some((c) => c.id === routeConversationId)) setSub('closed');
+      }).catch(() => {});
     }
-  }, [routeConversationId, conversations, selected?.id]);
+  }, [routeConversationId, conversations, selected?.id, sub]);
 
   const select = (conversation: Conversation) => {
     setSelected(conversation);

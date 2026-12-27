@@ -47,8 +47,8 @@ def create_user(data: UserCreateRequest, user: User = Depends(get_current_user),
         raise HTTPException(403, "No puedes asignar un perfil de nivel igual o superior al tuyo")
     if db.scalar(select(User).where(User.email == data.email.lower())):
         raise HTTPException(409, "Ya existe un usuario con ese correo")
-    if len(data.password) < 4:
-        raise HTTPException(422, "La contraseña debe tener al menos 4 caracteres")
+    if len(data.password) < 8:
+        raise HTTPException(422, "La contraseña debe tener al menos 8 caracteres")
     new_user = User(
         tenant_id=user.tenant_id,
         email=data.email.lower(),
@@ -106,8 +106,8 @@ def update_user(user_id: str, data: UserUpdateRequest, user: User = Depends(get_
 def reset_password(user_id: str, data: PasswordResetRequest, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     require_level(user, "owner", "admin")
     target = _get_target_user(db, user.tenant_id, user_id)
-    if len(data.password) < 4:
-        raise HTTPException(422, "La contraseña debe tener al menos 4 caracteres")
+    if len(data.password) < 8:
+        raise HTTPException(422, "La contraseña debe tener al menos 8 caracteres")
     target.password_hash = hash_password(data.password)
     db.commit()
     return PasswordResetResponse()

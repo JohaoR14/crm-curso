@@ -228,7 +228,7 @@ function ChannelPublicCard({ channel }: { channel: ChannelConfig }) {
           <div className="t2">{channel.display_name}</div>
           <div className="hint">{typeLabel}</div>
         </div>
-        <span className={channel.configured ? 'chip ok' : 'chip warn'}>{channel.configured ? 'Conectado' : 'Pendiente'}</span>
+        <span className={channel.configured && channel.status === 'active' ? 'chip ok' : 'chip warn'}>{channel.configured && channel.status === 'active' ? 'Conectado' : 'Pendiente'}</span>
       </div>
       {(channel as any).phone_number && (
         <p className="hint" style={{ margin: 0 }}>Número: {(channel as any).phone_number}</p>

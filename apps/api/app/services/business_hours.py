@@ -1,6 +1,7 @@
 """Business hours check.
 
-Configured per tenant via JSON in settings. Default: Mon-Sat 9:00-18:00 Lima time.
+Configured per tenant via JSON in settings. Default: Mon-Sat 9:00-18:00 en la zona
+horaria del negocio (Tenant.timezone).
 """
 import json
 import logging
@@ -9,10 +10,9 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy.orm import Session
 from ..models import Tenant
+from .timezones import DEFAULT_TIMEZONE, is_valid_timezone
 
 logger = logging.getLogger(__name__)
-
-DEFAULT_TIMEZONE = "America/Lima"
 DEFAULT_SCHEDULE = {
     "monday": {"open": "09:00", "close": "18:00"},
     "tuesday": {"open": "09:00", "close": "18:00"},
@@ -31,7 +31,7 @@ def is_within_hours(db: Session, tenant_id: str) -> bool:
         return True
 
     config = _get_hours_config(tenant)
-    tz_name = config.get("timezone", DEFAULT_TIMEZONE)
+    tz_name = tenant_timezone(tenant)
     schedule = config.get("schedule", DEFAULT_SCHEDULE)
     holidays = config.get("holidays", [])
 
@@ -74,6 +74,18 @@ def _get_hours_config(tenant: Tenant) -> dict:
         except (json.JSONDecodeError, TypeError):
             pass
     return {"timezone": DEFAULT_TIMEZONE, "schedule": DEFAULT_SCHEDULE}
+
+
+def tenant_timezone(tenant: Tenant | None) -> str:
+    """Zona horaria del negocio: la columna Tenant.timezone manda."""
+    name = getattr(tenant, "timezone", None) if tenant else None
+    if is_valid_timezone(name):
+        return name
+    if tenant is not None:
+        legacy = _get_hours_config(tenant).get("timezone")
+        if is_valid_timezone(legacy):
+            return legacy
+    return DEFAULT_TIMEZONE
 
 
 def _parse_time(t: str) -> int:

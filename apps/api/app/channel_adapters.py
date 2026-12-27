@@ -6,10 +6,59 @@ import hashlib
 import hmac
 import json
 import logging
+from pathlib import Path
 import httpx
 from .config import get_settings
 
 logger = logging.getLogger(__name__)
+
+# Misma carpeta que monta main.py en /uploads (volumen api_uploads en Docker).
+UPLOAD_DIR = Path(__file__).resolve().parent.parent / "uploads"
+LOCAL_MEDIA_PREFIX = "local:"
+
+
+# Solo se descargan adjuntos de los dominios de la CDN de Meta (evita usar el servidor como proxy).
+META_CDN_SUFFIXES = (".fbcdn.net", ".fbsbx.com", ".cdninstagram.com", ".facebook.com", ".instagram.com")
+
+
+def is_meta_cdn_url(url: str) -> bool:
+    from urllib.parse import urlparse
+    try:
+        parsed = urlparse(url)
+    except ValueError:
+        return False
+    host = (parsed.hostname or "").lower()
+    return parsed.scheme == "https" and any(host == s.lstrip(".") or host.endswith(s) for s in META_CDN_SUFFIXES)
+
+
+class MetaApiError(Exception):
+    """Error de la Graph API con un mensaje en español listo para mostrar en el panel."""
+
+    def __init__(self, message: str, *, code: int | None = None, meta_message: str | None = None):
+        super().__init__(message)
+        self.code = code
+        self.meta_message = meta_message
+
+
+def meta_error(response: httpx.Response, action: str) -> MetaApiError:
+    """Traduce la respuesta de error de Meta a un mensaje claro en español."""
+    try:
+        err = response.json().get("error") or {}
+    except Exception:
+        err = {}
+    code = err.get("code")
+    meta_msg = err.get("error_user_msg") or err.get("message") or response.text[:300]
+    if code == 190 or response.status_code == 401:
+        hint = "El token no es válido o ya venció. Genera uno nuevo y pégalo otra vez."
+    elif code in (10, 200, 299) or (isinstance(code, int) and 200 <= code < 300):
+        hint = "El token no tiene los permisos necesarios para esta cuenta."
+    elif code == 100:
+        hint = "El ID no existe o el token no tiene acceso a esa cuenta. Revisa que el ID y el token sean de la misma cuenta."
+    elif code == 4 or code == 80007 or code == 133016:
+        hint = "Meta está limitando las solicitudes. Espera un rato y vuelve a intentarlo."
+    else:
+        hint = "Meta rechazó la solicitud."
+    return MetaApiError(f"{action}: {hint} (Meta: {meta_msg})", code=code if isinstance(code, int) else None, meta_message=meta_msg)
 
 
 @dataclass
@@ -74,22 +123,34 @@ class MetaAdapter(ChannelAdapter):
     def parse_incoming(self, payload: dict[str, Any]) -> list[NormalizedMessage]:
         result: list[NormalizedMessage] = []
         for entry in payload.get("entry", []):
-            events = entry.get("messaging", []) + entry.get("changes", [])
-            for event in events:
+            if not isinstance(entry, dict):
+                continue
+            own_id = str(entry.get("id") or "")
+            # Instagram y Messenger: eventos de mensajería ("messaging"). El botón "Probar" del panel
+            # de Meta los manda también dentro de "changes" (value = el mismo evento).
+            messaging_events = list(entry.get("messaging") or [])
+            for change in entry.get("changes") or []:
+                value = (change or {}).get("value") or {}
+                if isinstance(value, dict) and "sender" in value and ("message" in value or "postback" in value):
+                    messaging_events.append(value)
+            for event in messaging_events:
+                if isinstance(event, dict):
+                    result.extend(self._parse_messaging_event(event, own_id))
+            # WhatsApp: "changes" con value.messages.
+            for event in entry.get("changes", []):
                 value = event.get("value", {})
+                if not isinstance(value, dict) or "sender" in value:
+                    continue
                 messages_list = value.get("messages", [])
-                messaging_events = [event.get("message")] if event.get("message") else messages_list
                 contacts = value.get("contacts") or [{}]
                 profile = contacts[0].get("profile") or {}
 
-                for message in messaging_events:
+                for message in messages_list:
                     if not isinstance(message, dict):
                         continue
 
                     sender = (
-                        event.get("sender", {}).get("id")
-                        or event.get("from", {}).get("id")
-                        or message.get("from")
+                        message.get("from")
                         or message.get("from_user_id")
                         or contacts[0].get("wa_id")
                         or contacts[0].get("user_id")
@@ -222,6 +283,109 @@ class MetaAdapter(ChannelAdapter):
                     ))
         return result
 
+    # Tipos de adjunto de Instagram / Messenger → subtipo que entiende el panel (MessageBubble).
+    _ATTACHMENT_KINDS = {"image": "image", "video": "video", "audio": "audio", "file": "document", "sticker": "sticker"}
+    _ATTACHMENT_LABELS = {
+        "image": "[Imagen]", "video": "[Video]", "audio": "[Audio]", "document": "[Documento]", "sticker": "[Sticker]",
+        "share": "[Publicación compartida]", "story_mention": "[Te mencionó en su historia]", "ig_reel": "[Reel compartido]",
+        "reel": "[Reel compartido]", "ig_post": "[Publicación compartida]", "ig_story": "[Historia compartida]",
+        "location": "[Ubicación]", "fallback": "[Enlace compartido]", "template": "[Plantilla]",
+    }
+
+    def _parse_messaging_event(self, event: dict[str, Any], own_id: str) -> list[NormalizedMessage]:
+        """Un evento de mensajería de Instagram o Messenger (entry.messaging[]).
+
+        - Ecos (`message.is_echo`): son los mensajes que envía el propio negocio (desde el CRM, la app
+          de Instagram o Meta Business Suite). Se descartan siempre: si no, el CRM crearía un chat con
+          la cuenta propia y la IA le respondería. También se descarta cualquier evento cuyo remitente
+          sea la propia cuenta (entry.id), por si llega un eco sin la marca.
+        - Texto, adjuntos (foto, video, audio, archivo, sticker, compartidos), respuestas rápidas y
+          postbacks (botón "Empezar", ice breakers, botones) se convierten en mensajes.
+        - Lecturas, reacciones y otros eventos se ignoran."""
+        sender = str((event.get("sender") or {}).get("id") or "")
+        recipient = str((event.get("recipient") or {}).get("id") or "")
+        message = event.get("message")
+        postback = event.get("postback")
+        if not sender:
+            return []
+        if (isinstance(message, dict) and message.get("is_echo")) or (own_id and sender == own_id) or (recipient and sender == recipient):
+            logger.debug("Eco de %s descartado (mensaje enviado por el propio negocio)", self.channel_type)
+            return []
+        referral = event.get("referral") if isinstance(event.get("referral"), dict) else None
+        out: list[NormalizedMessage] = []
+
+        if isinstance(postback, dict):
+            payload_value = postback.get("payload")
+            title = postback.get("title") or payload_value or "[Botón]"
+            mid = postback.get("mid") or f"postback:{sender}:{event.get('timestamp', '')}"
+            pb_referral = postback.get("referral") if isinstance(postback.get("referral"), dict) else referral
+            out.append(NormalizedMessage(
+                external_id=str(mid), sender_external_id=sender, sender_name=sender, text=str(title),
+                message_type="text", message_subtype="postback",
+                interactive_reply={"id": payload_value, "title": postback.get("title")},
+                referral=pb_referral, metadata={"payload": payload_value},
+            ))
+            return out
+
+        if not isinstance(message, dict) or message.get("is_deleted"):
+            return []
+        mid = message.get("mid")
+        if not mid:
+            return []
+        reply_to = message.get("reply_to") if isinstance(message.get("reply_to"), dict) else {}
+        reply_to_ext = reply_to.get("mid")
+        msg_referral = message.get("referral") if isinstance(message.get("referral"), dict) else referral
+        text = message.get("text") or ""
+        attachments = [a for a in (message.get("attachments") or []) if isinstance(a, dict)]
+
+        if text or not attachments:
+            if not text:
+                text = "[Mensaje no compatible]" if message.get("is_unsupported") else ""
+            if text:
+                quick = message.get("quick_reply") if isinstance(message.get("quick_reply"), dict) else None
+                metadata: dict[str, Any] = {}
+                if quick:
+                    metadata["payload"] = quick.get("payload")
+                out.append(NormalizedMessage(
+                    external_id=str(mid), sender_external_id=sender, sender_name=sender, text=text,
+                    message_type="text", message_subtype="quick_reply" if quick else None,
+                    reply_to_external_id=reply_to_ext,
+                    interactive_reply={"id": quick.get("payload"), "title": text} if quick else None,
+                    referral=msg_referral, metadata=metadata,
+                ))
+
+        for index, attachment in enumerate(attachments):
+            a_type = str(attachment.get("type") or "file")
+            payload = attachment.get("payload") if isinstance(attachment.get("payload"), dict) else {}
+            url = payload.get("url")
+            kind = self._ATTACHMENT_KINDS.get(a_type)
+            # Messenger manda los stickers como "image" con payload.sticker_id.
+            if a_type == "image" and payload.get("sticker_id"):
+                kind = "sticker"
+            metadata = {"attachment_type": a_type}
+            if kind and url:
+                metadata["media_url"] = url
+                label = self._ATTACHMENT_LABELS[kind]
+                msg_type = kind
+            else:
+                # Compartidos (publicación, reel, mención en historia...) o adjuntos sin URL: se guardan
+                # como texto con el enlace para que el agente pueda abrirlo.
+                kind = a_type
+                msg_type = "text"
+                label = self._ATTACHMENT_LABELS.get(a_type, f"[{a_type}]")
+                if url:
+                    metadata["url"] = url
+                    label = f"{label} {url}"
+                if payload.get("title"):
+                    label = f"{label} {payload['title']}"
+            external_id = str(mid) if index == 0 and not out else f"{mid}#{index}"
+            out.append(NormalizedMessage(
+                external_id=external_id, sender_external_id=sender, sender_name=sender, text=label,
+                message_type=msg_type, message_subtype=kind, reply_to_external_id=reply_to_ext,
+                referral=msg_referral, metadata=metadata,
+            ))
+        return out
+
     def fetch_sender_name(self, sender_id: str) -> str | None:
         host = self.graph_host or self.settings.meta_graph_url
         url = f"{host}/{self.settings.meta_graph_version}/{sender_id}"
@@ -298,7 +462,15 @@ class MetaAdapter(ChannelAdapter):
             if context_message_id:
                 body["context"] = {"message_id": context_message_id}
             return self._post(body)
-        return self._post({"recipient": {"id": recipient_external_id}, "message": {"text": text}})
+        return self._post(self._dm_body(recipient_external_id, {"text": text}))
+
+    def _dm_body(self, recipient: str, message: dict[str, Any]) -> dict[str, Any]:
+        """Cuerpo del Send API de Messenger / Instagram. Messenger exige `messaging_type`
+        (RESPONSE = respuesta dentro de la ventana de 24 h); la API de Instagram no lo documenta."""
+        body: dict[str, Any] = {"recipient": {"id": recipient}, "message": message}
+        if self.channel_type == "messenger":
+            body["messaging_type"] = "RESPONSE"
+        return body
 
     def send_media(self, recipient_external_id: str, media_url: str, caption: str | None = None) -> str:
         if self.channel_type == "whatsapp":
@@ -310,7 +482,7 @@ class MetaAdapter(ChannelAdapter):
             else:
                 body["to"] = recipient_external_id
             return self._post(body)
-        return self._post({"recipient": {"id": recipient_external_id}, "message": {"attachment": {"type": "image", "payload": {"url": media_url, "is_reusable": True}}}})
+        return self._post(self._dm_body(recipient_external_id, {"attachment": {"type": "image", "payload": {"url": media_url, "is_reusable": True}}}))
 
     def send_document(self, recipient_external_id: str, document_url: str, filename: str, *, caption: str | None = None) -> str:
         doc: dict[str, Any] = {"link": document_url, "filename": filename}
@@ -389,7 +561,25 @@ class MetaAdapter(ChannelAdapter):
         return self._post(self._wa_body(recipient, "template", template))
 
     def download_media(self, media_id: str) -> tuple[bytes, str]:
-        """Download media from Meta Graph API. Returns (binary_data, content_type)."""
+        """Devuelve (bytes, content_type) de un medio.
+
+        - WhatsApp: `media_id` es el ID de Meta; se pide la URL a Graph y se descarga con el token.
+        - Instagram / Messenger: el adjunto llega con una URL temporal de la CDN de Meta; al recibirlo
+          se guarda en uploads y aquí llega como `local:<ruta>`. Si no se pudo guardar, llega la URL."""
+        if media_id.startswith(LOCAL_MEDIA_PREFIX):
+            rel = media_id[len(LOCAL_MEDIA_PREFIX):]
+            path = (UPLOAD_DIR / rel).resolve()
+            if UPLOAD_DIR.resolve() not in path.parents or not path.is_file():
+                raise RuntimeError("Archivo de medio no encontrado")
+            meta_path = path.with_name(path.name + ".type")
+            content_type = meta_path.read_text().strip() if meta_path.is_file() else "application/octet-stream"
+            return path.read_bytes(), content_type
+        if media_id.startswith("https://"):
+            if not is_meta_cdn_url(media_id):
+                raise RuntimeError("URL de medio no permitida")
+            resp = httpx.get(media_id, timeout=30, follow_redirects=True)
+            resp.raise_for_status()
+            return resp.content, resp.headers.get("content-type", "application/octet-stream")
         if not self.access_token:
             raise RuntimeError("No access token configured")
         host = self.graph_host or self.settings.meta_graph_url
@@ -405,24 +595,86 @@ class MetaAdapter(ChannelAdapter):
         content_type = media_resp.headers.get("content-type", "application/octet-stream")
         return media_resp.content, content_type
 
-    def send_typing(self, recipient_external_id: str) -> None:
-        """Send a typing indicator (WhatsApp only)."""
-        if self.channel_type != "whatsapp":
-            return
+    def send_typing(self, recipient_external_id: str, message_id: str | None = None) -> None:
+        """Indicador de "escribiendo...". Nunca lanza.
+
+        - WhatsApp: se marca como leído el mensaje recibido `message_id` con `typing_indicator`
+          (no existe un indicador sin message_id). Sin message_id no se envía nada.
+        - Instagram / Messenger: `sender_action: typing_on`, en una solicitud aparte del mensaje."""
         if not self.access_token or not self.account_id:
             return
-        body: dict[str, Any] = {
-            "messaging_product": "whatsapp",
-            "recipient_type": "individual",
-            "to": recipient_external_id,
-            "status": "typing",
-        }
+        if self.channel_type == "whatsapp":
+            if not message_id:
+                return
+            body: dict[str, Any] = {
+                "messaging_product": "whatsapp",
+                "status": "read",
+                "message_id": message_id,
+                "typing_indicator": {"type": "text"},
+            }
+        else:
+            body = {"recipient": {"id": recipient_external_id}, "sender_action": "typing_on"}
         host = self.graph_host or self.settings.meta_graph_url
         url = f"{host}/{self.settings.meta_graph_version}/{self.account_id}/messages"
         try:
             httpx.post(url, json=body, headers={"Authorization": f"Bearer {self.access_token}"}, timeout=5)
         except Exception:
             pass
+
+
+    # ── Verificación al guardar el canal ────────────────────────────────────────────────
+
+    def _graph(self, method: str, path: str, action: str, **kwargs: Any) -> dict[str, Any]:
+        host = self.graph_host or self.settings.meta_graph_url
+        url = f"{host}/{self.settings.meta_graph_version}/{path.lstrip('/')}"
+        try:
+            response = httpx.request(method, url, headers={"Authorization": f"Bearer {self.access_token}"}, timeout=20, **kwargs)
+        except httpx.HTTPError as exc:
+            raise MetaApiError(f"{action}: no se pudo conectar con Meta ({exc.__class__.__name__}). Revisa la conexión a internet del servidor.") from exc
+        if response.status_code >= 400:
+            raise meta_error(response, action)
+        try:
+            return response.json()
+        except ValueError:
+            return {}
+
+    def verify_credentials(self) -> dict[str, Any]:
+        """Llamada barata a Graph que comprueba que el token sirve para la cuenta indicada."""
+        if not self.access_token:
+            raise MetaApiError("Falta el token de acceso.")
+        if self.channel_type == "whatsapp":
+            return self._graph("GET", self.account_id, "No se pudo verificar el número de WhatsApp", params={"fields": "display_phone_number,verified_name"})
+        if self.channel_type == "instagram":
+            data = self._graph("GET", "me", "No se pudo verificar el token de Instagram", params={"fields": "user_id,username"})
+            ids = {str(data.get("user_id") or ""), str(data.get("id") or "")} - {""}
+            if self.account_id and ids and self.account_id not in ids:
+                raise MetaApiError(
+                    f"El token es de la cuenta @{data.get('username', '?')}, cuyo ID es {data.get('user_id') or data.get('id')}, "
+                    f"pero escribiste el ID {self.account_id}. Pega el ID de esa cuenta o el token de la cuenta correcta."
+                )
+            return data
+        return self._graph("GET", self.account_id, "No se pudo verificar la página de Facebook", params={"fields": "id,name"})
+
+    def subscribe_instagram(self) -> dict[str, Any]:
+        """Suscribe la cuenta de Instagram (inicio de sesión de Instagram) a los webhooks de mensajes."""
+        return self._graph("POST", "me/subscribed_apps", "No se pudo suscribir la cuenta de Instagram a los mensajes",
+                           params={"subscribed_fields": "messages,messaging_postbacks"})
+
+    def subscribe_page(self) -> dict[str, Any]:
+        """Suscribe la página de Facebook a los webhooks de Messenger (requiere token de la página)."""
+        return self._graph("POST", f"{self.account_id}/subscribed_apps", "No se pudo suscribir la página a los mensajes de Messenger",
+                           params={"subscribed_fields": "messages,messaging_postbacks"})
+
+    def register_phone(self, pin: str) -> dict[str, Any]:
+        """Registra el número en la Cloud API con el PIN de verificación en dos pasos.
+        Si el número ya estaba registrado no es un error."""
+        try:
+            return self._graph("POST", f"{self.account_id}/register", "No se pudo registrar el número de WhatsApp",
+                               json={"messaging_product": "whatsapp", "pin": pin})
+        except MetaApiError as exc:
+            if "already registered" in (exc.meta_message or "").lower() or "ya está registrado" in (exc.meta_message or "").lower():
+                return {"success": True, "already_registered": True}
+            raise
 
 
 class WhatsAppAdapter(MetaAdapter):

@@ -1,4 +1,5 @@
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, tzinfo
+from zoneinfo import ZoneInfo
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -9,20 +10,39 @@ from ..models import User
 router = APIRouter(prefix="/api/reports", tags=["reports"])
 
 
-def _parse_range(start_str: str | None, end_str: str | None) -> tuple[datetime, datetime]:
+DEFAULT_TZ = "America/Lima"
+
+
+def _tenant_tz(db: Session, tenant_id: str) -> tzinfo:
+    """Zona horaria del negocio (Tenant.timezone si existe; si no, Lima)."""
+    from ..models import Tenant
+    tenant = db.get(Tenant, tenant_id)
+    name = getattr(tenant, "timezone", None) or DEFAULT_TZ
+    try:
+        return ZoneInfo(name)
+    except Exception:
+        try:
+            return ZoneInfo(DEFAULT_TZ)
+        except Exception:
+            return timezone(timedelta(hours=-5))
+
+
+def _parse_range(start_str: str | None, end_str: str | None, tz: tzinfo = timezone.utc) -> tuple[datetime, datetime]:
+    """Las fechas (YYYY-MM-DD) son días del negocio: van de 00:00 a 24:00 en su
+    zona horaria. Devuelve el rango en UTC."""
     now = datetime.now(timezone.utc)
     if start_str:
-        start = datetime.fromisoformat(start_str).replace(tzinfo=timezone.utc)
+        start = datetime.fromisoformat(start_str[:10]).replace(tzinfo=tz)
     else:
-        start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        start = now.astimezone(tz).replace(hour=0, minute=0, second=0, microsecond=0)
     if end_str:
-        end = datetime.fromisoformat(end_str).replace(tzinfo=timezone.utc) + timedelta(days=1)
+        end = datetime.fromisoformat(end_str[:10]).replace(tzinfo=tz) + timedelta(days=1)
     else:
         end = now
-    return start, end
+    return start.astimezone(timezone.utc), end.astimezone(timezone.utc)
 
 
-def _crm(db: Session, tid: str, start: datetime, end: datetime) -> dict:
+def _crm(db: Session, tid: str, start: datetime, end: datetime, tz: tzinfo = timezone.utc) -> dict:
     p = {"tid": tid, "start": start.isoformat(), "end": end.isoformat()}
 
     funnel = {}
@@ -39,13 +59,20 @@ def _crm(db: Session, tid: str, start: datetime, end: datetime) -> dict:
         "SELECT COUNT(*) FROM contacts WHERE tenant_id=:tid AND deleted_at IS NULL AND created_at>=:start AND created_at<:end"
     ), p).scalar() or 0
 
-    new_daily = []
+    # Agrupado por día del negocio (no por día UTC).
+    daily: dict[str, int] = {}
     for r in db.execute(text(
-        "SELECT DATE(created_at) as d, COUNT(*) as cnt FROM contacts "
-        "WHERE tenant_id=:tid AND deleted_at IS NULL AND created_at>=:start AND created_at<:end "
-        "GROUP BY DATE(created_at) ORDER BY d"
+        "SELECT created_at FROM contacts "
+        "WHERE tenant_id=:tid AND deleted_at IS NULL AND created_at>=:start AND created_at<:end"
     ), p):
-        new_daily.append({"date": str(r.d), "count": r.cnt})
+        created = r.created_at
+        if isinstance(created, str):
+            created = datetime.fromisoformat(created)
+        if created.tzinfo is None:
+            created = created.replace(tzinfo=timezone.utc)
+        key = created.astimezone(tz).date().isoformat()
+        daily[key] = daily.get(key, 0) + 1
+    new_daily = [{"date": d, "count": daily[d]} for d in sorted(daily)]
 
     by_city = []
     for r in db.execute(text(
@@ -159,11 +186,12 @@ def get_dashboard(
     if user.role not in ("owner", "admin"):
         raise HTTPException(403, "Acceso denegado")
     tid = user.tenant_id
-    dt_start, dt_end = _parse_range(start, end)
-    sections: dict = {"start": dt_start.isoformat(), "end": dt_end.isoformat()}
+    tz = _tenant_tz(db, tid)
+    dt_start, dt_end = _parse_range(start, end, tz)
+    sections: dict = {"start": dt_start.isoformat(), "end": dt_end.isoformat(), "timezone": str(tz)}
     for name, fn in [("crm", _crm), ("agents", _agents), ("messaging", _messaging)]:
         try:
-            sections[name] = fn(db, tid, dt_start, dt_end)
+            sections[name] = fn(db, tid, dt_start, dt_end, tz) if name == "crm" else fn(db, tid, dt_start, dt_end)
         except Exception as exc:
             sections[name] = {"error": str(exc)}
     return sections

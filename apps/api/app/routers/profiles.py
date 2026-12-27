@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 from ..auth import get_current_user
 from ..db import get_db
 from ..models import Profile, User
-from ..permissions import get_level, require_level, LEVEL_HIERARCHY
+from ..permissions import fill_default_permissions, get_level, require_level, LEVEL_HIERARCHY
 from ..schemas import ProfileCreateRequest, ProfileOut, ProfilePermissions, ProfileUpdateRequest
 
 router = APIRouter(prefix="/api/profiles", tags=["profiles"])
@@ -15,6 +15,7 @@ def _to_out(profile: Profile, user_count: int) -> ProfileOut:
     perms = profile.permissions
     if isinstance(perms, str):
         perms = json.loads(perms)
+    perms = fill_default_permissions(perms, profile.level)
     return ProfileOut(
         id=profile.id,
         name=profile.name,

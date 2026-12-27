@@ -15,13 +15,17 @@ from sqlalchemy.orm import Session
 
 from ..models import Appointment, Contact, Conversation, Tenant, User, utcnow
 from ..schemas import AppointmentCreateRequest
-from .business_hours import DAY_NAMES, DEFAULT_SCHEDULE, DEFAULT_TIMEZONE, _get_hours_config
+from .business_hours import DAY_NAMES
 from .scheduling import (
     check_overlap,
     create_appointment,
     get_available_slots,
     get_duration_for_type,
+    get_effective_schedule,
+    spread_slots,
+    validate_within_schedule,
 )
+from .timezones import as_utc, format_fecha_es, get_tenant_tz
 
 logger = logging.getLogger(__name__)
 
@@ -29,20 +33,39 @@ logger = logging.getLogger(__name__)
 # Tool definitions (input_schema; ai_responder las convierte al formato de DeepSeek)
 # ---------------------------------------------------------------------------
 
+APPOINTMENT_TYPE_LABELS = {"call": "Llamada", "visit": "Visita", "meeting": "Reunión"}
+
+_TYPE_PROPERTY = {
+    "type": "string",
+    "enum": ["call", "visit", "meeting"],
+    "description": (
+        "Tipo de cita: 'call' (llamada), 'visit' (visita presencial) o 'meeting' (reunión). "
+        "Por defecto 'call'. La duración sale de la configuración de cada tipo."
+    ),
+}
+
 SCHEDULING_TOOLS = [
     {
         "name": "check_availability",
         "description": (
-            "Consulta los horarios disponibles para agendar una llamada "
-            "en los próximos días hábiles. Devuelve una lista de horarios libres "
-            "agrupados por día."
+            "Consulta los horarios libres para agendar una cita en los próximos días de atención. "
+            "Devuelve cada horario con su fecha completa (día, número, mes y año) y su fecha ISO 8601 "
+            "exacta, que es la que debes pasar a create_appointment."
         ),
         "input_schema": {
             "type": "object",
             "properties": {
                 "num_days": {
                     "type": "integer",
-                    "description": "Cantidad de días hábiles a consultar (default 3, máx 5).",
+                    "description": "Cantidad de días de atención a consultar (default 3, máx 7).",
+                },
+                "appointment_type": _TYPE_PROPERTY,
+                "date_from": {
+                    "type": "string",
+                    "description": (
+                        "Opcional. Fecha desde la que buscar, formato YYYY-MM-DD "
+                        "(por ejemplo si el cliente pide 'el próximo martes')."
+                    ),
                 },
             },
             "required": [],
@@ -51,8 +74,8 @@ SCHEDULING_TOOLS = [
     {
         "name": "create_appointment",
         "description": (
-            "Crea una cita de llamada con el cliente. Usa uno de los horarios "
-            "que devolvió check_availability."
+            "Crea una cita con el cliente. Usa exactamente la fecha ISO de uno de los "
+            "horarios que devolvió check_availability."
         ),
         "input_schema": {
             "type": "object",
@@ -60,14 +83,14 @@ SCHEDULING_TOOLS = [
                 "datetime_iso": {
                     "type": "string",
                     "description": (
-                        "Fecha y hora de inicio en formato ISO 8601, "
-                        "e.g. '2026-11-19T14:00:00-05:00'. "
-                        "Debe ser uno de los horarios disponibles."
+                        "Fecha y hora de inicio en ISO 8601 con zona, copiada de check_availability, "
+                        "p. ej. '2026-12-31T16:00:00-05:00'."
                     ),
                 },
+                "appointment_type": _TYPE_PROPERTY,
                 "notes": {
                     "type": "string",
-                    "description": "Notas opcionales sobre la llamada.",
+                    "description": "Notas opcionales sobre la cita.",
                 },
             },
             "required": ["datetime_iso"],
@@ -77,7 +100,7 @@ SCHEDULING_TOOLS = [
         "name": "manage_appointment",
         "description": (
             "Reagenda o cancela la cita activa del cliente. "
-            "Busca automáticamente la cita más reciente del contacto."
+            "Busca automáticamente la próxima cita activa del contacto."
         ),
         "input_schema": {
             "type": "object",
@@ -90,8 +113,8 @@ SCHEDULING_TOOLS = [
                 "new_datetime_iso": {
                     "type": "string",
                     "description": (
-                        "Nueva fecha/hora en ISO 8601 (solo para reschedule). "
-                        "Debe ser un horario disponible."
+                        "Nueva fecha/hora en ISO 8601 con zona (solo para reschedule), "
+                        "copiada de check_availability."
                     ),
                 },
             },
@@ -102,7 +125,7 @@ SCHEDULING_TOOLS = [
 
 SCHEDULING_PROMPT_SECTION = """
 INSTRUCCIONES DE AGENDAMIENTO:
-Tienes herramientas para agendar llamadas. NUNCA respondas [ESCALATE] ni digas "te comunico con un asesor" cuando el cliente quiera agendar — TÚ agendas directamente usando las herramientas.
+Tienes herramientas para agendar citas (llamadas, visitas o reuniones). NUNCA respondas [ESCALATE] ni digas "te comunico con un asesor" cuando el cliente quiera agendar — TÚ agendas directamente usando las herramientas.
 
 Flujo natural:
 1. Primero responde las preguntas del cliente de forma natural y completa.
@@ -118,7 +141,8 @@ Flujo natural:
 
 Reglas:
 - NO repitas la invitación a agendar si ya la ofreciste y el cliente no respondió a eso.
-- Sé breve con los horarios: "Jueves 19 a las 9am" en vez de formatos largos.
+- Sé breve con los horarios al escribirle al cliente ("jueves 31 a las 4 pm"), pero usa SIEMPRE la fecha ISO exacta que devolvió check_availability al crear la cita. Nunca inventes la fecha ni el año: guíate por la FECHA Y HORA ACTUAL.
+- Si el cliente pide un día u hora que no aparece en check_availability, dile que no hay atención o no está libre y ofrece los horarios disponibles.
 - Si no hay slots disponibles, dile que se comunicarán pronto con él.
 - Si el cliente pide hablar con un asesor por otro motivo (queja, tema no relacionado), ahí sí puedes usar [ESCALATE].
 """
@@ -156,37 +180,37 @@ def _pick_user_for_call(db: Session, tenant_id: str, conversation: Conversation)
 
 
 def _get_tz(db: Session, tenant_id: str) -> ZoneInfo:
-    tenant = db.get(Tenant, tenant_id)
-    if tenant:
-        config = _get_hours_config(tenant)
-        tz_name = config.get("timezone", DEFAULT_TIMEZONE)
-    else:
-        tz_name = DEFAULT_TIMEZONE
-    try:
-        return ZoneInfo(tz_name)
-    except Exception:
-        return ZoneInfo(DEFAULT_TIMEZONE)
+    return get_tenant_tz(db, tenant_id)
 
 
-def _next_business_days(db: Session, tenant_id: str, num_days: int) -> list[date]:
-    """Return the next `num_days` business days (days with a schedule entry)."""
-    tenant = db.get(Tenant, tenant_id)
-    config = _get_hours_config(tenant) if tenant else {}
-    schedule = config.get("schedule", DEFAULT_SCHEDULE)
+def _appointment_type(args: dict) -> str:
+    t = (args.get("appointment_type") or "call").strip().lower()
+    return t if t in APPOINTMENT_TYPE_LABELS else "call"
+
+
+def _next_business_days(
+    db: Session, tenant_id: str, user_id: str, num_days: int, start: date | None = None,
+) -> list[date]:
+    """Los próximos `num_days` días con horario de atención (según el horario efectivo del asesor)."""
+    schedule, _tz_name = get_effective_schedule(db, tenant_id, user_id)
     tz = _get_tz(db, tenant_id)
-
     today = datetime.now(tz).date()
+    cursor = max(start or today, today)
     days: list[date] = []
-    cursor = today
-    # Look up to 14 calendar days ahead to find enough business days
-    for _ in range(14):
-        day_name = DAY_NAMES[cursor.weekday()]
-        if day_name in schedule:
+    for _ in range(21):
+        if schedule.get(DAY_NAMES[cursor.weekday()]):
             days.append(cursor)
             if len(days) >= num_days:
                 break
         cursor += timedelta(days=1)
     return days
+
+
+def _parse_start(value: str, tz: ZoneInfo) -> datetime:
+    dt = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=tz)
+    return dt
 
 
 def execute_tool(
@@ -212,37 +236,58 @@ def execute_tool(
         return f"Error interno al ejecutar {tool_name}: {exc}"
 
 
+SLOTS_PER_DAY = 6
+
+
 def _exec_check_availability(
     db: Session, tenant_id: str, conversation: Conversation, args: dict,
 ) -> str:
-    num_days = min(int(args.get("num_days", 3)), 5)
+    try:
+        num_days = int(args.get("num_days") or 3)
+    except (TypeError, ValueError):
+        num_days = 3
+    num_days = max(1, min(num_days, 7))
+    appt_type = _appointment_type(args)
+
+    start = None
+    if args.get("date_from"):
+        try:
+            start = date.fromisoformat(str(args["date_from"])[:10])
+        except ValueError:
+            start = None
+
     user_id = _pick_user_for_call(db, tenant_id, conversation)
     if not user_id:
         return "No hay asesores disponibles en este momento."
 
-    duration = get_duration_for_type(db, tenant_id, "call")
-    days = _next_business_days(db, tenant_id, num_days)
+    duration = get_duration_for_type(db, tenant_id, appt_type)
+    # Candidatos de sobra: hoy puede no tener horas libres o un día puede estar lleno.
+    days = _next_business_days(db, tenant_id, user_id, num_days + 7, start)
     tz = _get_tz(db, tenant_id)
 
     lines: list[str] = []
-    total_slots = 0
+    days_with_slots = 0
     for d in days:
+        if days_with_slots >= num_days:
+            break
         slots = get_available_slots(db, tenant_id, user_id, d, duration)
         if not slots:
             continue
-        # Show max 3 slots per day to keep it manageable
-        day_label = d.strftime("%A %d de %B").capitalize()
-        slot_times = []
-        for s in slots[:3]:
+        days_with_slots += 1
+        lines.append(f"• {format_fecha_es(d, with_time=False).capitalize()}:")
+        for s in spread_slots(slots, SLOTS_PER_DAY):
             local = s["start"].astimezone(tz)
-            slot_times.append(local.strftime("%I:%M %p").lstrip("0").lower())
-        lines.append(f"• {day_label}: {', '.join(slot_times)}")
-        total_slots += len(slot_times)
+            lines.append(f"  - {local.strftime('%H:%M')} → {local.isoformat()}")
 
     if not lines:
         return "No hay horarios disponibles en los próximos días. Sugiérele al cliente que se comunicarán pronto."
 
-    header = f"Horarios disponibles para llamada ({duration} min):\n"
+    label = APPOINTMENT_TYPE_LABELS[appt_type].lower()
+    header = (
+        f"Hoy es {format_fecha_es(datetime.now(tz))} (zona horaria {tz.key}).\n"
+        f"Horarios libres para {label} ({duration} min). "
+        "Para agendar, pasa a create_appointment la fecha ISO exacta que aparece después de la flecha:\n"
+    )
     return header + "\n".join(lines)
 
 
@@ -254,34 +299,37 @@ def _exec_create_appointment(
     if not datetime_iso:
         return "Error: falta el parámetro datetime_iso."
 
+    tz = _get_tz(db, tenant_id)
     try:
-        start_at = datetime.fromisoformat(datetime_iso)
-        if start_at.tzinfo is None:
-            tz = _get_tz(db, tenant_id)
-            start_at = start_at.replace(tzinfo=tz)
+        start_at = _parse_start(str(datetime_iso), tz)
     except ValueError:
-        return f"Error: formato de fecha inválido: '{datetime_iso}'. Usa ISO 8601."
+        return f"Error: formato de fecha inválido: '{datetime_iso}'. Usa la fecha ISO que devolvió check_availability."
 
     user_id = _pick_user_for_call(db, tenant_id, conversation)
     if not user_id:
         return "No hay asesores disponibles para agendar."
 
-    duration = get_duration_for_type(db, tenant_id, "call")
+    appt_type = _appointment_type(args)
+    duration = get_duration_for_type(db, tenant_id, appt_type)
     end_at = start_at + timedelta(minutes=duration)
 
-    # Verify no overlap
+    error = validate_within_schedule(db, tenant_id, user_id, start_at, end_at)
+    if error:
+        return f"No se agendó. {error}"
+
     if check_overlap(db, tenant_id, user_id, start_at, end_at):
         return "Ese horario ya está ocupado. Usa check_availability para ver los horarios libres."
 
     notes = args.get("notes", "")
-    title = f"Llamada con {contact.name}"
+    label = APPOINTMENT_TYPE_LABELS[appt_type]
+    title = f"{label} con {contact.name}"
 
     data = AppointmentCreateRequest(
         user_id=user_id,
         contact_id=contact.id,
         conversation_id=conversation.id,
         title=title[:300],
-        appointment_type="call",
+        appointment_type=appt_type,
         start_at=start_at,
         end_at=end_at,
         notes=notes or None,
@@ -290,7 +338,7 @@ def _exec_create_appointment(
     try:
         appt = create_appointment(db, tenant_id, data, booked_via="ai")
     except Exception as exc:
-        return f"No se pudo agendar: {exc}"
+        return f"No se pudo agendar: {getattr(exc, 'detail', exc)}"
 
     # Una cita agendada = el cliente avanza en el embudo
     if contact.pipeline_stage in ("nuevo", "contactado", "cotizando"):
@@ -304,13 +352,10 @@ def _exec_create_appointment(
     except Exception:
         pass
 
-    tz = _get_tz(db, tenant_id)
-    local_start = start_at.astimezone(tz)
-    formatted = local_start.strftime("%A %d de %B a las %I:%M %p").lstrip("0")
-
+    formatted = format_fecha_es(start_at.astimezone(tz))
     return (
         f"Cita creada exitosamente.\n"
-        f"Llamada agendada para {formatted}.\n"
+        f"{label} agendada para el {formatted} (hora de {tz.key}).\n"
         f"Duración: {duration} minutos.\n"
         f"Confirma al cliente la fecha y hora."
     )
@@ -323,16 +368,21 @@ def _exec_manage_appointment(
     if action not in ("reschedule", "cancel"):
         return "Error: action debe ser 'reschedule' o 'cancel'."
 
-    # Find the most recent active appointment for this contact
-    appt = db.scalar(
+    # La próxima cita activa del contacto (o la más reciente si ninguna es futura)
+    active = db.scalars(
         select(Appointment).where(
             Appointment.tenant_id == tenant_id,
             Appointment.contact_id == contact.id,
-            Appointment.status == "scheduled",
-        ).order_by(Appointment.start_at.desc())
-    )
-    if not appt:
+            Appointment.status.in_(["scheduled", "confirmed"]),
+        ).order_by(Appointment.start_at)
+    ).all()
+    if not active:
         return "El cliente no tiene citas activas para modificar."
+    now_utc = datetime.now(timezone.utc)
+    upcoming = [a for a in active if as_utc(a.start_at) > now_utc]
+    appt = upcoming[0] if upcoming else active[-1]
+
+    tz = _get_tz(db, tenant_id)
 
     if action == "cancel":
         appt.status = "cancelled"
@@ -343,7 +393,8 @@ def _exec_manage_appointment(
         except Exception:
             pass
         db.flush()
-        return "Cita cancelada exitosamente. Confirma al cliente que su cita fue cancelada."
+        when = format_fecha_es(as_utc(appt.start_at).astimezone(tz))
+        return f"Cita del {when} cancelada exitosamente. Confirma al cliente que su cita fue cancelada."
 
     # Reschedule
     new_dt_str = args.get("new_datetime_iso")
@@ -351,21 +402,22 @@ def _exec_manage_appointment(
         return "Error: para reagendar necesitas el parámetro new_datetime_iso."
 
     try:
-        new_start = datetime.fromisoformat(new_dt_str)
-        if new_start.tzinfo is None:
-            tz = _get_tz(db, tenant_id)
-            new_start = new_start.replace(tzinfo=tz)
+        new_start = _parse_start(str(new_dt_str), tz)
     except ValueError:
         return f"Error: formato de fecha inválido: '{new_dt_str}'."
 
-    duration = (appt.end_at - appt.start_at).total_seconds() / 60
+    duration = (as_utc(appt.end_at) - as_utc(appt.start_at)).total_seconds() / 60
     new_end = new_start + timedelta(minutes=duration)
+
+    error = validate_within_schedule(db, tenant_id, appt.user_id, new_start, new_end)
+    if error:
+        return f"No se reagendó. {error}"
 
     if check_overlap(db, tenant_id, appt.user_id, new_start, new_end, exclude_id=appt.id):
         return "Ese horario ya está ocupado. Usa check_availability para ver los horarios libres."
 
-    appt.start_at = new_start
-    appt.end_at = new_end
+    appt.start_at = as_utc(new_start)
+    appt.end_at = as_utc(new_end)
     appt.updated_at = utcnow()
     db.flush()
 
@@ -375,7 +427,5 @@ def _exec_manage_appointment(
     except Exception:
         pass
 
-    tz = _get_tz(db, tenant_id)
-    local_start = new_start.astimezone(tz)
-    formatted = local_start.strftime("%A %d de %B a las %I:%M %p").lstrip("0")
-    return f"Cita reagendada exitosamente para {formatted}. Confirma al cliente."
+    formatted = format_fecha_es(new_start.astimezone(tz))
+    return f"Cita reagendada exitosamente para el {formatted} (hora de {tz.key}). Confirma al cliente."

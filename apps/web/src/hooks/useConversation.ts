@@ -67,5 +67,5 @@ export function useConversation(ready: boolean, conversation: Conversation | nul
     [conversation, onPatched],
   );
 
-  return { messages, send, patch, error };
+  return { messages, send, patch, error, refresh };
 }
