@@ -1,8 +1,8 @@
-"""Claves de servicios externos (Anthropic, Deepgram) configurables desde el panel.
+"""Claves de servicios externos (DeepSeek, Deepgram) configurables desde el panel.
 
 Se guardan cifradas por empresa en `ai_settings.api_keys_encrypted` (mismo cifrado
 que las credenciales de los canales). Si no hay clave en el panel se usa la variable
-de entorno (ANTHROPIC_API_KEY / DEEPGRAM_API_KEY) como respaldo.
+de entorno (DEEPSEEK_API_KEY / DEEPGRAM_API_KEY) como respaldo.
 """
 from sqlalchemy.orm import Session
 
@@ -11,7 +11,7 @@ from ..db import SessionLocal
 from ..models import AiSettings
 from ..secrets import decrypt_credentials, encrypt_credentials
 
-KEY_NAMES = ("anthropic", "deepgram")
+KEY_NAMES = ("deepseek", "deepgram")
 
 
 def _stored_keys(db: Session, tenant_id: str) -> dict[str, str]:
@@ -23,7 +23,7 @@ def _stored_keys(db: Session, tenant_id: str) -> dict[str, str]:
 
 def _env_key(name: str) -> str:
     s = get_settings()
-    return {"anthropic": s.anthropic_api_key, "deepgram": s.deepgram_api_key}.get(name, "") or ""
+    return {"deepseek": s.deepseek_api_key, "deepgram": s.deepgram_api_key}.get(name, "") or ""
 
 
 def get_api_key(db: Session | None, tenant_id: str | None, name: str) -> str:

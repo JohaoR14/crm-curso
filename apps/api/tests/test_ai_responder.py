@@ -8,7 +8,7 @@ from app.models import (
 )
 from app.services.ai_responder import (
     DEFAULT_ESCALATION_MSG, ESCALATE_TOKEN, ORDER_READY_TOKEN,
-    build_messages, build_system_prompt, _normalize_for_claude,
+    build_messages, build_system_prompt, _normalize_messages,
     handle_ai_response, maybe_update_qualification,
 )
 
@@ -174,7 +174,7 @@ def test_handle_escalation_advances_nuevo(db_session):
     assert contact.pipeline_stage == "contactado"
 
 
-# --- _normalize_for_claude ---
+# --- _normalize_messages ---
 
 
 def test_normalize_merges_roles_and_ends_on_user():
@@ -184,7 +184,7 @@ def test_normalize_merges_roles_and_ends_on_user():
         {"role": "user", "content": "b"},
         {"role": "assistant", "content": "c"},
     ]
-    out = _normalize_for_claude(msgs)
+    out = _normalize_messages(msgs)
     assert out[0]["role"] == "user"
     assert out[-1]["role"] == "user"
     for prev, cur in zip(out, out[1:]):

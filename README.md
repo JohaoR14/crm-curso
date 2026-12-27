@@ -1,20 +1,20 @@
 # CRM con agentes de IA para WhatsApp, Instagram y Messenger
 
-Tu propio CRM, instalado en tu servidor: todos tus chats en una sola bandeja, tus contactos organizados y agentes de IA con Claude que responden, califican y agendan citas.
+Tu propio CRM, instalado en tu servidor: todos tus chats en una sola bandeja, tus contactos organizados y agentes de IA con DeepSeek que responden, califican y agendan citas.
 
 ## Qué incluye
 
 - **Bandeja unificada** de WhatsApp, Instagram y Messenger, en tiempo real, con fotos, audios y documentos.
 - **Contactos (CRM):** etiquetas, notas, embudo de ventas, línea de tiempo y segmentos.
 - **Ventana de 24 horas** visible en cada chat, y **plantillas de WhatsApp** para escribir fuera de ella.
-- **Agente Vendedor IA (Claude):** responde con la información de tu negocio y pasa la conversación a una persona cuando hace falta.
+- **Agente Vendedor IA (DeepSeek):** responde con la información de tu negocio y pasa la conversación a una persona cuando hace falta.
 - **Agenda con IA y Google Calendar:** el agente ofrece horarios libres y agenda solo.
 - **Automatizaciones** con un constructor visual, y **Flujos de WhatsApp** (formularios dentro del chat).
 - **Transcripción de audios** (opcional, con Deepgram).
 - **Equipo:** usuarios con perfiles y permisos.
 - **Reportes** de mensajes, contactos y equipo.
 
-Todo se configura desde el panel: los datos de Meta, la API key de Claude y Google Calendar se pegan en **Configuración**.
+Todo se configura desde el panel: los datos de Meta, la API key de DeepSeek y Google Calendar se pegan en **Configuración**.
 
 ## Requisitos
 
@@ -63,7 +63,7 @@ cd ~/crm && docker compose ps && docker compose logs --tail=50 caddy api
 | Panel | React, Vite, TypeScript |
 | Base de datos | PostgreSQL 16 |
 | Tiempo real y tareas | Redis, Dramatiq |
-| IA | Claude (API de Anthropic) |
+| IA | DeepSeek (modelo deepseek-flash) |
 | HTTPS | Caddy |
 
 ## Desarrollo local

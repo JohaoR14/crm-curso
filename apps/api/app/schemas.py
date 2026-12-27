@@ -444,7 +444,7 @@ class AiSettingsOut(BaseModel):
     max_messages_before_escalation: int
     temperature: float
     model: str
-    anthropic_api_key: ApiKeyStatus
+    deepseek_api_key: ApiKeyStatus
     deepgram_api_key: ApiKeyStatus
 
 
@@ -454,7 +454,7 @@ class AiSettingsUpdateRequest(BaseModel):
     max_messages_before_escalation: int | None = Field(default=None, ge=3, le=50)
     temperature: float | None = Field(default=None, ge=0, le=1)
     # None = no tocar; "" = borrar la clave del panel (vuelve a la del entorno); texto = guardar
-    anthropic_api_key: str | None = Field(default=None, max_length=300)
+    deepseek_api_key: str | None = Field(default=None, max_length=300)
     deepgram_api_key: str | None = Field(default=None, max_length=300)
 
 

@@ -1,7 +1,8 @@
+import json
 import logging
 import re
 
-import anthropic
+import openai
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -242,13 +243,9 @@ def _conversation_referral(db: Session, conversation_id: str) -> dict | None:
 # LLM call
 # ---------------------------------------------------------------------------
 
-REFUSAL_FALLBACK_BETA = "server-side-fallback-2026-07-01"
-
-
-def _normalize_for_claude(messages: list[dict]) -> list[dict]:
-    """La API de Claude exige: primer turno del usuario, roles alternados y terminar en
-    el usuario (no se permite "prefill" del asistente). Une turnos seguidos del mismo rol
-    y rellena mensajes vacíos (p. ej. una imagen sin texto)."""
+def _normalize_messages(messages: list[dict]) -> list[dict]:
+    """Ordena el historial para el modelo: empieza y termina en el usuario, une turnos
+    seguidos del mismo rol y rellena mensajes vacíos (p. ej. una imagen sin texto)."""
     out: list[dict] = []
     for m in messages:
         text = (m.get("content") or "").strip() or "[mensaje sin texto]"
@@ -263,7 +260,20 @@ def _normalize_for_claude(messages: list[dict]) -> list[dict]:
     return out
 
 
-def call_claude(
+def _openai_tools(tools: list[dict]) -> list[dict]:
+    """Las herramientas se definen con `input_schema`; la API de DeepSeek (formato
+    OpenAI) las pide como funciones con `parameters`."""
+    return [
+        {"type": "function", "function": {
+            "name": t["name"],
+            "description": t.get("description", ""),
+            "parameters": t.get("input_schema") or {"type": "object", "properties": {}},
+        }}
+        for t in tools
+    ]
+
+
+def call_llm(
     system_prompt: str,
     messages: list[dict],
     *,
@@ -272,66 +282,68 @@ def call_claude(
     tool_executor=None,
     max_tool_rounds: int = 3,
 ) -> str | None:
-    """Llama a Claude (Messages API). Si hay *tools*, corre el ciclo tool_use / tool_result
-    (máx. `max_tool_rounds` rondas de herramientas + la respuesta final).
+    """Llama a DeepSeek (Chat Completions, formato OpenAI). Si hay *tools*, corre el ciclo
+    de llamadas a herramientas (máx. `max_tool_rounds` rondas + la respuesta final).
 
-    Devuelve el texto final o None si falló (sin clave, error de la API, rechazo)."""
+    Devuelve el texto final o None si falló (sin clave, error de la API)."""
     settings = get_settings()
-    convo = _normalize_for_claude(messages)
+    convo = _normalize_messages(messages)
     if not convo:
         return None
-    client = anthropic.Anthropic(api_key=api_key)
+    client = openai.OpenAI(api_key=api_key, base_url=settings.deepseek_base_url, timeout=60)
     kwargs: dict = dict(
-        model=settings.claude_model,
+        model=settings.deepseek_model,
         max_tokens=2048,
-        system=system_prompt,
-        # Chat de ventas: respuestas cortas y rápidas -> esfuerzo bajo.
-        output_config={"effort": settings.claude_effort},
-        # Si el modelo rechaza por política, la API reintenta con un modelo de respaldo.
-        betas=[REFUSAL_FALLBACK_BETA],
-        fallbacks="default",
+        # Chat de ventas: respuestas cortas y rápidas, sin modo de razonamiento.
+        extra_body={"thinking": {"type": "disabled"}},
     )
     if tools:
-        kwargs["tools"] = tools
+        kwargs["tools"] = _openai_tools(tools)
+    convo = [{"role": "system", "content": system_prompt}, *convo]
     try:
-        response = None
+        msg = None
         for _ in range(max_tool_rounds + 1):
-            response = client.beta.messages.create(messages=convo, **kwargs)
-            if response.stop_reason == "tool_use" and tools and tool_executor:
-                tool_uses = [b for b in response.content if b.type == "tool_use"]
-                convo.append({"role": "assistant", "content": response.content})
-                results = []
-                for tu in tool_uses:
-                    args = tu.input if isinstance(tu.input, dict) else {}
-                    results.append({
-                        "type": "tool_result",
-                        "tool_use_id": tu.id,
-                        "content": tool_executor(tu.name, args),
+            response = client.chat.completions.create(messages=convo, **kwargs)
+            msg = response.choices[0].message
+            if msg.tool_calls and tools and tool_executor:
+                convo.append({
+                    "role": "assistant",
+                    "content": msg.content or "",
+                    "tool_calls": [tc.model_dump() for tc in msg.tool_calls],
+                })
+                for tc in msg.tool_calls:
+                    try:
+                        args = json.loads(tc.function.arguments or "{}")
+                    except json.JSONDecodeError:
+                        args = {}
+                    convo.append({
+                        "role": "tool",
+                        "tool_call_id": tc.id,
+                        "content": str(tool_executor(tc.function.name, args if isinstance(args, dict) else {})),
                     })
-                convo.append({"role": "user", "content": results})
                 continue
             break
-        if response is None:
+        if msg is None:
             return None
-        if response.stop_reason == "refusal":
-            logger.warning("Claude rechazó responder (request_id=%s)", getattr(response, "_request_id", None))
-            return None
-        if response.stop_reason == "tool_use":
+        if msg.tool_calls:
             # Se acabaron las rondas: no ejecutar más herramientas
-            logger.warning("Claude agotó las rondas de herramientas")
-        text = "".join(b.text for b in response.content if b.type == "text").strip()
+            logger.warning("DeepSeek agotó las rondas de herramientas")
+        text = (msg.content or "").strip()
         return text or None
-    except anthropic.AuthenticationError:
-        logger.error("Clave de Anthropic inválida: revísala en Ajustes > Vendedor IA")
+    except openai.AuthenticationError:
+        logger.error("Clave de DeepSeek inválida: revísala en Configuración > Vendedor IA")
         return None
-    except anthropic.RateLimitError:
-        logger.warning("Claude: límite de uso alcanzado (rate limit)")
+    except openai.RateLimitError:
+        logger.warning("DeepSeek: límite de uso alcanzado (rate limit)")
         return None
-    except anthropic.APIStatusError as e:
-        logger.error("Claude API error %s: %s", e.status_code, e.message)
+    except openai.APIStatusError as e:
+        if e.status_code == 402:
+            logger.error("DeepSeek: la cuenta no tiene saldo. Recarga en platform.deepseek.com")
+        else:
+            logger.error("DeepSeek API error %s: %s", e.status_code, e.message)
         return None
-    except anthropic.APIConnectionError:
-        logger.exception("No se pudo conectar con la API de Claude")
+    except openai.APIConnectionError:
+        logger.exception("No se pudo conectar con la API de DeepSeek")
         return None
 
 
@@ -521,9 +533,9 @@ def process_ai_response(conversation_id: str) -> None:
         conversation = db.get(Conversation, conversation_id)
         if not conversation or not conversation.ai_active:
             return
-        api_key = get_api_key(db, conversation.tenant_id, "anthropic")
+        api_key = get_api_key(db, conversation.tenant_id, "deepseek")
         if not api_key:
-            logger.info("Vendedor IA sin clave de Anthropic (tenant=%s): no responde", conversation.tenant_id)
+            logger.info("Vendedor IA sin clave de DeepSeek (tenant=%s): no responde", conversation.tenant_id)
             return
 
         channel = db.get(Channel, conversation.channel_id)
@@ -577,7 +589,7 @@ def process_ai_response(conversation_id: str) -> None:
         else:
             system_prompt = system_prompt.replace(_scheduling_prompt(), "")
 
-        ai_text = call_claude(system_prompt, messages, api_key=api_key, tools=tools, tool_executor=tool_executor)
+        ai_text = call_llm(system_prompt, messages, api_key=api_key, tools=tools, tool_executor=tool_executor)
 
         if not ai_text:
             conversation.needs_attention = True

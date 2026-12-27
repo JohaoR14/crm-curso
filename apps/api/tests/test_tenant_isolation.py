@@ -275,17 +275,17 @@ def test_create_channel_generates_verify_token(two_tenants):
 def test_ai_settings_key_is_never_returned(two_tenants):
     client, a, b = two_tenants
     ha = {"Authorization": f"Bearer {a['token']}"}
-    r = client.put("/api/settings/ai", headers=ha, json={"anthropic_api_key": "sk-ant-test-1234567890ABCD"})
+    r = client.put("/api/settings/ai", headers=ha, json={"deepseek_api_key": "sk-test-1234567890ABCD"})
     assert r.status_code == 200, r.text
     assert "sk-ant-test" not in r.text
-    st = r.json()["anthropic_api_key"]
+    st = r.json()["deepseek_api_key"]
     assert st == {"configured": True, "source": "panel", "last4": "ABCD"}
     # La otra empresa no hereda la clave
     hb = {"Authorization": f"Bearer {b['token']}"}
-    assert client.get("/api/settings/ai", headers=hb).json()["anthropic_api_key"]["source"] != "panel"
+    assert client.get("/api/settings/ai", headers=hb).json()["deepseek_api_key"]["source"] != "panel"
     # "" borra la clave
-    r = client.put("/api/settings/ai", headers=ha, json={"anthropic_api_key": ""})
-    assert r.json()["anthropic_api_key"]["source"] != "panel"
+    r = client.put("/api/settings/ai", headers=ha, json={"deepseek_api_key": ""})
+    assert r.json()["deepseek_api_key"]["source"] != "panel"
 
 
 def test_google_oauth_returns_redirect_uri(two_tenants):

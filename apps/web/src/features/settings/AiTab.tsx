@@ -13,10 +13,10 @@ type KeyStatus = { configured: boolean; last4: string | null; source: string | n
 
 /** El backend nunca devuelve la clave, solo si existe (y quizá sus últimos 4
  * caracteres). Aceptamos varias formas para no depender del nombre exacto:
- *   anthropic_key: { configured, last4, source }   ← forma preferida
- *   has_anthropic_key / anthropic_key_last4
- *   has_api_key / api_key_last4                    ← solo para Claude */
-function readKeyStatus(raw: unknown, name: 'anthropic' | 'deepgram'): KeyStatus {
+ *   deepseek_api_key: { configured, last4, source }   ← forma preferida
+ *   has_deepseek_key / deepseek_key_last4
+ *   has_api_key / api_key_last4                       ← solo para DeepSeek */
+function readKeyStatus(raw: unknown, name: 'deepseek' | 'deepgram'): KeyStatus {
   const r = (raw ?? {}) as Record<string, unknown>;
   const obj = (r[`${name}_api_key`] ?? r[`${name}_key`] ?? r[`${name}_api_key_status`] ?? r[`${name}_key_status`]) as Record<string, unknown> | undefined;
   if (obj && typeof obj === 'object') {
@@ -26,8 +26,8 @@ function readKeyStatus(raw: unknown, name: 'anthropic' | 'deepgram'): KeyStatus 
       source: typeof obj.source === 'string' ? obj.source : null,
     };
   }
-  const flag = r[`has_${name}_key`] ?? r[`has_${name}_api_key`] ?? (name === 'anthropic' ? r.has_api_key : undefined);
-  const last4 = r[`${name}_key_last4`] ?? r[`${name}_api_key_last4`] ?? (name === 'anthropic' ? r.api_key_last4 : undefined);
+  const flag = r[`has_${name}_key`] ?? r[`has_${name}_api_key`] ?? (name === 'deepseek' ? r.has_api_key : undefined);
+  const last4 = r[`${name}_key_last4`] ?? r[`${name}_api_key_last4`] ?? (name === 'deepseek' ? r.api_key_last4 : undefined);
   return { configured: Boolean(flag), last4: typeof last4 === 'string' ? last4 : null, source: null };
 }
 
@@ -50,14 +50,14 @@ export function AiTab() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [saved, setSaved] = useState(false);
-  const [anthropicKey, setAnthropicKey] = useState('');
+  const [deepseekKey, setDeepseekKey] = useState('');
   const [deepgramKey, setDeepgramKey] = useState('');
-  const [anthropicStatus, setAnthropicStatus] = useState<KeyStatus>({ configured: false, last4: null, source: null });
+  const [deepseekStatus, setDeepseekStatus] = useState<KeyStatus>({ configured: false, last4: null, source: null });
   const [deepgramStatus, setDeepgramStatus] = useState<KeyStatus>({ configured: false, last4: null, source: null });
 
   const applyResponse = (data: AiSettings) => {
     setSettings({ ...EMPTY, ...data });
-    setAnthropicStatus(readKeyStatus(data, 'anthropic'));
+    setDeepseekStatus(readKeyStatus(data, 'deepseek'));
     setDeepgramStatus(readKeyStatus(data, 'deepgram'));
   };
 
@@ -84,11 +84,11 @@ export function AiTab() {
         max_messages_before_escalation: settings.max_messages_before_escalation,
       };
       // Las claves solo se envían si el usuario escribió algo nuevo.
-      if (anthropicKey.trim()) payload.anthropic_api_key = anthropicKey.trim();
+      if (deepseekKey.trim()) payload.deepseek_api_key = deepseekKey.trim();
       if (deepgramKey.trim()) payload.deepgram_api_key = deepgramKey.trim();
       const result = await api.put<AiSettings>('/api/settings/ai', payload);
       applyResponse(result);
-      setAnthropicKey('');
+      setDeepseekKey('');
       setDeepgramKey('');
       setSaved(true);
     } catch (err) {
@@ -103,7 +103,7 @@ export function AiTab() {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16, maxWidth: 720 }}>
       <div className="banner inf">
-        El Vendedor IA usa Claude para responder automáticamente los mensajes de tus clientes. Puedes personalizar cómo
+        El Vendedor IA usa DeepSeek para responder automáticamente los mensajes de tus clientes. Puedes personalizar cómo
         se comporta editando el prompt del sistema. El interruptor "Vendedor IA activo" de cada conversación permite
         encender o apagar la IA en ese chat.
       </div>
@@ -114,24 +114,24 @@ export function AiTab() {
       <div className="card pad" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
         <div className="row" style={{ gap: 8 }}>
           <b className="sp">Claves de IA</b>
-          <span className={anthropicStatus.configured ? 'chip ok' : 'chip warn'}>{anthropicStatus.configured ? 'Claude conectado' : 'Falta la clave de Claude'}</span>
+          <span className={deepseekStatus.configured ? 'chip ok' : 'chip warn'}>{deepseekStatus.configured ? 'DeepSeek conectado' : 'Falta la clave de DeepSeek'}</span>
         </div>
         <p className="hint" style={{ margin: 0 }}>
           Se guardan cifradas y nunca se vuelven a mostrar. Si ya hay una guardada, deja el campo vacío para mantenerla.
         </p>
         <label className="fld">
-          <span className="lbl">API key de Claude</span>
+          <span className="lbl">API key de DeepSeek</span>
           <PasswordInput
             className="inp"
             autoComplete="off"
-            value={anthropicKey}
-            onChange={(e) => { setAnthropicKey(e.target.value); setSaved(false); }}
-            placeholder={keyPlaceholder(anthropicStatus, 'sk-ant-...')}
+            value={deepseekKey}
+            onChange={(e) => { setDeepseekKey(e.target.value); setSaved(false); }}
+            placeholder={keyPlaceholder(deepseekStatus, 'sk-...')}
           />
           <span className="hint">
             Créala en{' '}
-            <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener noreferrer">console.anthropic.com → API Keys</a>
-            {anthropicStatus.source === 'env' ? '. Ahora se está usando la clave del servidor (.env).' : '.'}
+            <a href="https://platform.deepseek.com/api_keys" target="_blank" rel="noopener noreferrer">platform.deepseek.com → API keys</a> y recarga saldo en Top up
+            {deepseekStatus.source === 'env' ? '. Ahora se está usando la clave del servidor (.env).' : '.'}
           </span>
         </label>
         <label className="fld">

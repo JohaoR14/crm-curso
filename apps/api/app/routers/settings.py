@@ -255,8 +255,8 @@ def _ai_out(db: Session, row: AiSettings) -> AiSettingsOut:
         escalation_message=row.escalation_message or DEFAULT_ESCALATION_MSG,
         max_messages_before_escalation=row.max_messages_before_escalation,
         temperature=float(row.temperature),
-        model=get_settings().claude_model,
-        anthropic_api_key=ApiKeyStatus(**key_status(db, row.tenant_id, "anthropic")),
+        model=get_settings().deepseek_model,
+        deepseek_api_key=ApiKeyStatus(**key_status(db, row.tenant_id, "deepseek")),
         deepgram_api_key=ApiKeyStatus(**key_status(db, row.tenant_id, "deepgram")),
     )
 
@@ -273,7 +273,7 @@ def update_ai_settings(data: AiSettingsUpdateRequest, user: User = Depends(get_c
     require_permission(user, "settings", "edit")
     row = _get_or_create_ai_settings(db, user.tenant_id)
     changes = data.model_dump(exclude_unset=True)
-    set_api_key(row, "anthropic", changes.pop("anthropic_api_key", None))
+    set_api_key(row, "deepseek", changes.pop("deepseek_api_key", None))
     set_api_key(row, "deepgram", changes.pop("deepgram_api_key", None))
     for field, value in changes.items():
         setattr(row, field, value)

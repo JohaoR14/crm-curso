@@ -20,10 +20,11 @@ class Settings(BaseSettings):
     meta_graph_url: str = "https://graph.facebook.com"
     meta_graph_version: str = "v22.0"
     redis_url: str = "redis://localhost:6379/0"
-    # Vendedor IA (Claude). La clave se pone en el panel; esta variable es solo respaldo.
-    anthropic_api_key: str = ""
-    claude_model: str = "claude-sonnet-5-6"
-    claude_effort: str = "low"
+    # Vendedor IA (DeepSeek, API compatible con OpenAI). La clave se pone en el panel;
+    # esta variable es solo respaldo.
+    deepseek_api_key: str = ""
+    deepseek_model: str = "deepseek-flash"
+    deepseek_base_url: str = "https://api.deepseek.com"
     ai_max_context_messages: int = 20
     ai_escalation_max_messages: int = 10
     ai_enabled: bool = True

@@ -11,5 +11,5 @@ httpx==0.28.1
 redis==5.2.1
 dramatiq[redis]==1.17.1
 cryptography==44.0.0
-anthropic>=2.25,<3
+openai>=1.60,<3
 pytest==8.3.4

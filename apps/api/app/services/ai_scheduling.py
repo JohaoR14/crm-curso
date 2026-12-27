@@ -3,7 +3,7 @@
 These functions are called by the AI responder when it uses the scheduling
 tools.  They wrap the existing scheduling service so the AI can check
 availability, create appointments, and manage (reschedule / cancel) them
-through Claude tool use (see ai_responder.call_claude).
+through DeepSeek tool calls (see ai_responder.call_llm).
 """
 import json
 import logging
@@ -26,7 +26,7 @@ from .scheduling import (
 logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
-# Tool definitions (formato de herramientas de la API de Claude / Anthropic)
+# Tool definitions (input_schema; ai_responder las convierte al formato de DeepSeek)
 # ---------------------------------------------------------------------------
 
 SCHEDULING_TOOLS = [
