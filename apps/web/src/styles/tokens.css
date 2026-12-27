@@ -1,0 +1,207 @@
+/* Design tokens extracted from the Casero prototype — do not hand-tune these values,
+   keep them in sync with the reference design if it changes. */
+:root {
+  font-family: 'Geist', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --bg: #ffffff;
+  --sf: #ffffff;
+  --sf2: #f7f7f8;
+  --bd: #e5e5e8;
+  --tx: #1f1f23;
+  --mu: #6b6b76;
+  --pr: #C62828;
+  --prh: #A71E1E;
+  --prt: #ffffff;
+  --prs: #FDE8E8;
+  --bad: #b3261e;
+  --bads: #fbe1de;
+  --ok: #1b6b3a;
+  --wn: #8a4b00;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  /* .app ya es height:100vh + overflow:hidden y hace su propio scroll
+     interno (.scrollArea) — si algo dentro se pasa de 100vh por un par de
+     píxeles (bordes, subpíxeles), sin esto el documento entero queda
+     scrolleable esos pocos píxeles, y en este entorno (webview de VS Code)
+     eso se dibuja como una barra de scroll "clásica" con flechas, pegada
+     arriba a la derecha, aunque no haya nada real que scrollear. */
+  overflow: hidden;
+}
+
+.app {
+  --bg: #ffffff;
+  --sf: #ffffff;
+  --sf2: #f7f7f8;
+  --bd: #e5e5e8;
+  --tx: #1f1f23;
+  --mu: #6b6b76;
+  --pr: #C62828;
+  --prh: #A71E1E;
+  --prt: #ffffff;
+  --prs: #FDE8E8;
+  --prd: #E0A0A0;
+  --sel: #FFF0F0;
+  --sc: #F9A825;
+  --sch: #F57F17;
+  --scs: #FFF8E1;
+  --chat: #f1efec;
+  --dk: #1c1c1e;
+  --nw: #FFE0E0;
+  --nwt: #A71E1E;
+  --aib: #e6e6e6;
+  --nv: #3a4a8c;
+  --pv: #5b4fc4;
+  --pvs: #e9e8fb;
+  --tl: #1b6b73;
+  --tls: #d6f0f2;
+  --wn: #8a4b00;
+  --wns: #fbebd0;
+  --bad: #b3261e;
+  --bads: #fbe1de;
+  --ok: #1b6b3a;
+  --oks: #ddf1e4;
+  --inf: #1d56a0;
+  --infs: #e1ecfa;
+  --sh: 0 2px 4px rgba(31, 31, 35, 0.06), 0 12px 32px rgba(31, 31, 35, 0.14);
+  --sb-thumb: rgba(0,0,0,.18);
+  --sb-thumb-h: rgba(0,0,0,.32);
+}
+
+.app.dk {
+  --bg: #141318;
+  --sf: #1b1a20;
+  --sf2: #222128;
+  --bd: #2f2e37;
+  --tx: #ececef;
+  --mu: #a5a5b0;
+  --pr: #EF5350;
+  --prh: #E57373;
+  --prt: #1A0B0B;
+  --prs: #3D1515;
+  --prd: #5C2626;
+  --sel: #3A2020;
+  --sc: #FFD54F;
+  --sch: #FFE082;
+  --scs: #3A2E10;
+  --chat: #17161b;
+  --dk: #0b0b0d;
+  --nw: #4A1818;
+  --nwt: #F5A0A0;
+  --aib: #33323a;
+  --nv: #4a5ba8;
+  --pv: #b7b0f5;
+  --pvs: #26234a;
+  --tl: #7fd3dc;
+  --tls: #123a3e;
+  --wn: #f2b761;
+  --wns: #3a2a10;
+  --bad: #ff8e84;
+  --bads: #40201d;
+  --ok: #6fd39a;
+  --oks: #14301f;
+  --inf: #8db8f2;
+  --infs: #17304f;
+  --sb-thumb: rgba(255,255,255,.18);
+  --sb-thumb-h: rgba(255,255,255,.32);
+}
+
+.app {
+  position: relative;
+  display: flex;
+  height: 100vh;
+  min-width: 0;
+  background: var(--bg);
+  color: var(--tx);
+  font: 13.5px/1.4 'Geist', system-ui, sans-serif;
+  overflow: hidden;
+}
+.app * {
+  box-sizing: border-box;
+  scrollbar-width: thin;
+  scrollbar-color: var(--bd) transparent;
+}
+.app *::-webkit-scrollbar { width: 6px; height: 6px; }
+.app *::-webkit-scrollbar-track { background: transparent; }
+.app *::-webkit-scrollbar-thumb { background: var(--bd); border-radius: 3px; }
+.app *::-webkit-scrollbar-thumb:hover { background: var(--tx2); }
+
+.no-custom-scroll { scrollbar-width: none !important; }
+.no-custom-scroll::-webkit-scrollbar { display: none !important; }
+.app input[type="number"]::-webkit-inner-spin-button,
+.app input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.app input[type="number"] { -moz-appearance: textfield; }
+.app :focus-visible {
+  outline: 2px solid var(--pr);
+  outline-offset: 2px;
+}
+.app h1,
+.app h2,
+.app h3,
+.app p {
+  margin: 0;
+}
+.main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.content {
+  /* overflow:hidden a propósito (antes era "auto") — el encabezado y los
+     tabs son hijos directos de .content y no deben desplazarse junto con la
+     tabla/lista; lo que sí debe scrollear va envuelto en .scrollArea. */
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  padding: 20px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.scrollArea {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.ph {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.t1 {
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.t2 {
+  font-size: 15px;
+  font-weight: 600;
+}
+.sub {
+  color: var(--mu);
+  font-size: 13px;
+}
+.mu {
+  color: var(--mu);
+}
+.row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.sp {
+  flex: 1;
+  min-width: 0;
+}
+.num {
+  font-variant-numeric: tabular-nums;
+}

@@ -1,0 +1,1314 @@
+/* Shared component classes, extracted 1:1 from the Casero prototype CSS. */
+
+/* barra lateral — ancho y tipografía alineados a la escala del resto de la
+   app (texto base 13.5px, --t1 22px para títulos): el nav usa 13.5px/500 en
+   vez del 13px suelto que tenía antes, y los íconos suben a 18px para que no
+   se vean chicos al lado del texto. Colapsable a un riel de solo íconos
+   (ver .side.collapsed), estado recordado en localStorage. */
+.side {
+  flex: none;
+  width: 196px;
+  height: 100vh;
+  background: var(--sf2);
+  border-right: 1px solid var(--bd);
+  display: flex;
+  flex-direction: column;
+  padding: 10px 8px;
+  gap: 2px;
+  overflow: auto;
+  transition: width 0.15s ease;
+}
+.side.collapsed {
+  width: 60px;
+}
+.sideHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 4px 12px;
+}
+.side.collapsed .sideHead {
+  /* En colapsado el toggle se superpone al logo: oculto por defecto, aparece
+     al hacer hover sobre la cabecera (mismo patrón que ChatGPT). Por eso
+     el contenedor necesita position:relative y ya no requiere gap vertical. */
+  position: relative;
+  flex-direction: column;
+  gap: 0;
+  padding: 2px 0 12px;
+}
+.side.collapsed .sidelogo {
+  transition: opacity 0.12s ease;
+}
+/* El hover-swap logo/toggle es un truco de escritorio: cuando el sidebar
+   está en modo icon-rail, al pasar el mouse por encima del logo aparece el
+   botón para expandir. En móvil (drawer abierto) no aplica: el logo debe
+   estar siempre visible. :not(.mobileOpen) lo desactiva allí. */
+.side.collapsed:not(.mobileOpen) .sideHead:hover .sidelogo {
+  opacity: 0;
+}
+.side.collapsed .sideToggle {
+  position: absolute;
+  top: 2px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.12s ease;
+}
+.side.collapsed:not(.mobileOpen) .sideHead:hover .sideToggle,
+.side.collapsed:not(.mobileOpen) .sideToggle:focus-visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+.sideBrand {
+  flex: 1;
+  min-width: 0;
+  font-size: 14.5px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sideToggle {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  border: 1px solid var(--bd);
+  background: var(--sf);
+  color: var(--mu);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+.sideToggle:hover {
+  background: var(--sel);
+  color: var(--tx);
+}
+.side .nav {
+  /* text-align: left explícito — <button> trae text-align:center del
+     navegador, y como la etiqueta (.sp) crece con flex:1, el texto quedaba
+     centrado en ese espacio sobrante en vez de pegado al ícono. */
+  display: flex;
+  align-items: center;
+  text-align: left;
+  gap: 10px;
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 8px;
+  color: var(--tx);
+  font-weight: 500;
+  font-size: 13.5px;
+  text-decoration: none;
+  position: relative;
+  white-space: nowrap;
+  border: 0;
+  background: none;
+  width: 100%;
+  cursor: pointer;
+}
+.side.collapsed .nav {
+  justify-content: center;
+  padding: 0;
+}
+.side .nav:hover {
+  background: var(--sel);
+}
+.side .nav[aria-current='page'] {
+  background: var(--sel);
+  font-weight: 600;
+}
+.side .nav[aria-disabled='true'] {
+  cursor: default;
+  color: var(--mu);
+}
+.side .nav[aria-disabled='true']:hover {
+  background: none;
+}
+.side .nav svg {
+  color: var(--mu);
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+.side .snav {
+  display: flex;
+  align-items: center;
+  height: 30px;
+  margin-left: 24px;
+  padding: 0 8px;
+  border-radius: 8px;
+  font-size: 13px;
+  color: var(--mu);
+  text-decoration: none;
+  gap: 6px;
+  border: 0;
+  background: none;
+  width: calc(100% - 24px);
+  cursor: pointer;
+  text-align: left;
+}
+.side .snav:hover {
+  background: var(--sel);
+  color: var(--tx);
+}
+.side .snav[aria-current='page'] {
+  background: var(--sel);
+  color: var(--tx);
+  font-weight: 600;
+}
+.side .nav .chip,
+.side .snav .chip {
+  height: 18px;
+  font-size: 10.5px;
+  padding: 0 6px;
+}
+.logo {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: var(--pr);
+  color: var(--prt);
+  display: grid;
+  place-items: center;
+  font-weight: 700;
+  font-size: 14px;
+  flex: none;
+}
+.sidelogo {
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  object-fit: contain;
+  flex: none;
+}
+
+/* botones y campos */
+.btn {
+  appearance: none;
+  -webkit-appearance: none;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px solid var(--bd);
+  background: var(--sf);
+  color: var(--tx);
+  font: 500 13px 'Geist', sans-serif;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.btn:hover {
+  background: var(--sf2);
+}
+.btn.p {
+  background: var(--pr);
+  border-color: var(--pr);
+  color: var(--prt);
+  font-weight: 600;
+}
+.btn.p:hover {
+  background: var(--prh);
+}
+.btn.p[disabled] {
+  opacity: 1;
+  background: var(--prd);
+  border-color: var(--prd);
+  color: #fff;
+  cursor: not-allowed;
+}
+.btn.d {
+  color: var(--bad);
+  border-color: var(--bad);
+}
+.btn.g {
+  border-color: transparent;
+  background: transparent;
+  color: var(--mu);
+}
+.btn.g:hover {
+  background: var(--sf2);
+  color: var(--tx);
+}
+.btn.sm {
+  height: 28px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+.btn.ic {
+  width: 34px;
+  padding: 0;
+}
+.btn[aria-pressed='true'] {
+  background: var(--prs);
+  border-color: var(--pr);
+  color: var(--pr);
+}
+.btn[disabled] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.inp {
+  height: 34px;
+  border: 1px solid var(--bd);
+  border-radius: 10px;
+  background: var(--sf);
+  color: var(--tx);
+  padding: 0 10px;
+  font: 13px 'Geist', sans-serif;
+  min-width: 0;
+  width: 100%;
+}
+textarea.inp {
+  height: auto;
+  padding: 8px 10px;
+}
+select.inp option {
+  background: var(--sf);
+  color: var(--tx);
+}
+.lbl {
+  display: block;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--mu);
+  margin-bottom: 4px;
+}
+.fld {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  width: 420px;
+  max-width: 100%;
+  border: 1px solid var(--bd);
+  border-radius: 10px;
+  padding: 0 10px;
+  background: var(--sf2);
+  color: var(--mu);
+}
+.search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  font: 13px 'Geist', sans-serif;
+  color: var(--tx);
+  outline: none;
+}
+.search input[type="search"]::-webkit-search-cancel-button,
+.search input[type="search"]::-webkit-search-decoration { -webkit-appearance: none; display: none; }
+.search:focus-within {
+  border-color: var(--pr);
+}
+.sidesearch {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  border: 1px solid var(--bd);
+  border-radius: 8px;
+  padding: 0 8px;
+  background: var(--sf);
+  color: var(--mu);
+  font-size: 12px;
+  margin: 2px 0 8px;
+}
+.sidesearch input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  font: 12px 'Geist', sans-serif;
+  color: var(--tx);
+  outline: none;
+}
+.kbd {
+  font: 500 11px 'Geist', sans-serif;
+  border: 1px solid var(--bd);
+  border-radius: 5px;
+  padding: 1px 6px;
+  color: var(--mu);
+  background: var(--sf);
+}
+
+/* píldoras */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  background: var(--sf2);
+  color: var(--mu);
+  border: 1px solid var(--bd);
+}
+.chip.pr {
+  background: var(--nw);
+  color: var(--nwt);
+  border-color: transparent;
+}
+select.chip {
+  outline: none;
+}
+select.chip option {
+  background: var(--sf);
+  color: var(--tx);
+}
+.tag {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 500;
+  background: var(--tls);
+  color: var(--tl);
+  white-space: nowrap;
+}
+
+/* canales y avatares */
+.ch {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: inline-grid;
+  place-items: center;
+  font-size: 9.5px;
+  font-weight: 700;
+  color: #fff;
+  flex: none;
+  letter-spacing: 0.02em;
+}
+.ch.wa {
+  background: #17794a;
+}
+.ch.ig {
+  background: #a3257a;
+}
+.ch.ms {
+  background: #2b5fc0;
+}
+.av {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--nw);
+  color: var(--nwt);
+  display: inline-grid;
+  place-items: center;
+  font-weight: 600;
+  font-size: 12px;
+  flex: none;
+}
+.av.lg {
+  width: 48px;
+  height: 48px;
+  font-size: 16px;
+}
+
+/* tarjetas */
+.card {
+  background: var(--sf);
+  border: 1px solid var(--bd);
+  border-radius: 12px;
+}
+.pad {
+  padding: 16px;
+}
+
+/* tablas */
+.tw {
+  overflow: auto;
+  border: 1px solid var(--bd);
+  border-radius: 12px;
+  background: var(--sf);
+  min-height: 0;
+}
+.tbl {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 13px;
+}
+.tbl th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--sf2);
+  text-align: left;
+  font-size: 12px;
+  color: var(--mu);
+  font-weight: 500;
+  padding: 0 12px;
+  height: 36px;
+  border-bottom: 1px solid var(--bd);
+  white-space: nowrap;
+}
+.tbl td {
+  padding: 0 12px;
+  height: 52px;
+  border-bottom: 1px solid var(--bd);
+  vertical-align: middle;
+}
+.tbl tr:last-child td {
+  border-bottom: 0;
+}
+.tbl tbody tr:hover td {
+  background: var(--sf2);
+}
+.tbl .cb {
+  width: 44px;
+}
+.ra {
+  opacity: 0;
+  display: flex;
+  gap: 4px;
+  justify-content: flex-end;
+}
+.tbl tr:hover .ra,
+.tbl tr:focus-within .ra {
+  opacity: 1;
+}
+
+/* esqueletos de carga */
+.skel {
+  background: linear-gradient(90deg, var(--bd), var(--sf2), var(--bd));
+  background-size: 200% 100%;
+  animation: shm 1.4s linear infinite;
+  border-radius: 6px;
+}
+@keyframes shm {
+  to {
+    background-position: -200% 0;
+  }
+}
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes modalIn {
+  from { opacity: 0; transform: translate(-50%, -50%) scale(.96); }
+  to { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+}
+
+/* pestañas */
+.ctabs {
+  display: flex;
+  gap: 4px;
+  padding: 10px 12px 6px;
+  align-items: center;
+}
+.ctab {
+  height: 28px;
+  min-width: 28px;
+  border-radius: 14px;
+  border: 1px solid transparent;
+  background: transparent;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  padding: 0 8px;
+  font: 600 12px 'Geist', sans-serif;
+  color: var(--mu);
+}
+.ctab .ch {
+  width: 20px;
+  height: 20px;
+  font-size: 8.5px;
+}
+.ctab[aria-pressed='true'] {
+  border-color: var(--pr);
+  background: var(--prs);
+  color: var(--pr);
+}
+.tabs {
+  display: flex;
+  gap: 2px;
+  border-bottom: 1px solid var(--bd);
+  overflow-x: auto;
+}
+.tab {
+  padding: 9px 12px;
+  font: 500 13px 'Geist', sans-serif;
+  color: var(--mu);
+  border: 0;
+  background: none;
+  border-bottom: 2px solid transparent;
+  cursor: pointer;
+  margin-bottom: -1px;
+  white-space: nowrap;
+}
+.tab:hover {
+  color: var(--tx);
+}
+.tab[aria-selected='true'] {
+  color: var(--pr);
+  border-bottom-color: var(--pr);
+  font-weight: 600;
+}
+.seg {
+  display: inline-flex;
+  border: 1px solid var(--bd);
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--sf);
+}
+.seg button {
+  height: 32px;
+  padding: 0 12px;
+  border: 0;
+  background: transparent;
+  font: 500 13px 'Geist', sans-serif;
+  color: var(--mu);
+  cursor: pointer;
+}
+.seg button[aria-pressed='true'] {
+  background: var(--prs);
+  color: var(--pr);
+  font-weight: 600;
+}
+
+/* interruptor */
+.sw {
+  width: 36px;
+  height: 20px;
+  border-radius: 10px;
+  background: #c9c9d0;
+  position: relative;
+  border: 0;
+  cursor: pointer;
+  flex: none;
+}
+.sw::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  transition: left 0.15s;
+}
+.sw[aria-checked='true'] {
+  background: var(--pr);
+}
+.sw[aria-checked='true']::after {
+  left: 18px;
+}
+
+/* conversaciones: fila de la lista */
+.crow {
+  display: flex;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 0;
+  border-bottom: 1px solid var(--bd);
+  background: transparent;
+  width: 100%;
+  text-align: left;
+  cursor: pointer;
+  font: 13px 'Geist', sans-serif;
+  color: var(--tx);
+}
+.crow:hover {
+  background: var(--sf2);
+}
+.crow[aria-current='true'] {
+  background: var(--sel);
+}
+
+/* mensajes */
+.msg {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.msg.r {
+  align-items: flex-end;
+}
+.msg.l {
+  align-items: flex-start;
+}
+.mt {
+  font-size: 11px;
+  color: var(--mu);
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.rl {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--nv);
+  display: flex;
+  gap: 5px;
+  align-items: center;
+}
+.org {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--mu);
+  margin-bottom: 2px;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.bub {
+  max-width: min(70%, 520px);
+  padding: 8px 12px;
+  border-radius: 12px;
+  font-size: 13.5px;
+  line-height: 1.45;
+  word-wrap: break-word;
+  overflow-wrap: break-word;
+}
+.bub.in {
+  background: var(--sf);
+  border: 1px solid var(--bd);
+  border-top-left-radius: 4px;
+}
+.bub.ai {
+  background: var(--aib);
+  border-top-right-radius: 4px;
+}
+.bub.as {
+  background: var(--sel);
+  border-top-right-radius: 4px;
+}
+.bub.rc {
+  background: var(--nv);
+  color: #fff;
+  border-top-right-radius: 4px;
+}
+.bub.pl {
+  background: var(--sf2);
+  border: 1px dashed var(--mu);
+  border-top-right-radius: 4px;
+}
+.msg-ctx-menu {
+  background: var(--sf);
+  border: 1px solid var(--bd);
+  border-radius: 8px;
+  box-shadow: 0 4px 16px rgba(0,0,0,.12);
+  padding: 4px;
+  min-width: 140px;
+}
+.msg-ctx-menu button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 12px;
+  border: none;
+  background: none;
+  border-radius: 6px;
+  font-size: 13px;
+  cursor: pointer;
+  color: var(--tx);
+}
+.msg-ctx-menu button:hover { background: var(--sel); }
+
+/* panel "Nuevo pedido" y utilidades de pedido */
+.pl-i {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--bd);
+}
+.qb {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  border: 1px solid var(--bd);
+  background: var(--sf);
+  cursor: pointer;
+  color: var(--tx);
+  font: 600 14px 'Geist', sans-serif;
+  line-height: 1;
+}
+.pbtn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  height: 36px;
+  padding: 0 10px;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  font: 13px 'Geist', sans-serif;
+  color: var(--tx);
+  text-align: left;
+}
+.pbtn:hover {
+  background: var(--sel);
+}
+.tool {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  border: 0;
+  background: transparent;
+  color: var(--mu);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+.tool:hover {
+  background: var(--sf2);
+  color: var(--tx);
+}
+.thumb {
+  width: 40px;
+  height: 40px;
+  border-radius: 8px;
+  flex: none;
+  border: 1px solid var(--bd);
+}
+.stripe {
+  background: repeating-linear-gradient(45deg, var(--sf2), var(--sf2) 6px, var(--bd) 6px, var(--bd) 7px);
+}
+
+/* paneles y avisos */
+.scrim {
+  /* fixed (no absolute) para que cubra el viewport SIEMPRE, no el ancestro
+     posicionado más cercano — con el shell en modo móvil (height: auto)
+     el absolute se expandía al documento completo y el modal "flotaba" lejos
+     del centro visible. */
+  position: fixed;
+  inset: 0;
+  background: rgba(20, 18, 24, 0.38);
+  z-index: 10;
+}
+.drawer {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 460px;
+  max-width: 100%;
+  background: var(--sf);
+  border-left: 1px solid var(--bd);
+  box-shadow: var(--sh);
+  display: flex;
+  flex-direction: column;
+  z-index: 20;
+}
+.modal {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: 520px;
+  max-width: 92%;
+  max-height: calc(100vh - 32px);
+  background: var(--sf);
+  border: 1px solid var(--bd);
+  border-radius: 14px;
+  box-shadow: var(--sh);
+  z-index: 20;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  overflow-y: auto;
+}
+.banner {
+  display: flex;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  font-size: 13px;
+  align-items: flex-start;
+  line-height: 1.4;
+}
+.banner.ok {
+  background: var(--oks);
+  color: var(--ok);
+}
+.banner.warn {
+  background: var(--wns);
+  color: var(--wn);
+}
+.banner.bad {
+  background: var(--bads);
+  color: var(--bad);
+}
+.banner.inf {
+  background: var(--infs);
+  color: var(--inf);
+}
+.banner a {
+  color: inherit;
+  font-weight: 600;
+}
+.banner code {
+  font-family: ui-monospace, monospace;
+  font-size: 12px;
+  background: rgba(0, 0, 0, 0.08);
+  padding: 1px 4px;
+  border-radius: 4px;
+}
+.chip.ok {
+  background: var(--oks);
+  color: var(--ok);
+  border-color: transparent;
+}
+.chip.warn {
+  background: var(--wns);
+  color: var(--wn);
+  border-color: transparent;
+}
+.chip.bad {
+  background: var(--bads);
+  color: var(--bad);
+  border-color: transparent;
+}
+.toast {
+  position: absolute;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  z-index: 30;
+}
+.empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  text-align: center;
+  padding: 28px 16px;
+  color: var(--mu);
+}
+.hint {
+  font-size: 12px;
+  color: var(--mu);
+}
+.sep {
+  height: 1px;
+  background: var(--bd);
+  margin: 0;
+}
+
+/* Inventario */
+.chip.dot {
+  position: relative;
+  padding-left: 16px;
+}
+.chip.dot::before {
+  content: '';
+  position: absolute;
+  left: 7px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: currentColor;
+}
+.chipx {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 6px 0 10px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 500;
+  background: var(--sel);
+  color: var(--tx);
+  border: 1px solid var(--bd);
+}
+.chipx button {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  border: 0;
+  background: transparent;
+  color: var(--mu);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+}
+.chipx button:hover {
+  background: var(--bd);
+  color: var(--tx);
+}
+.sug {
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  background: transparent;
+  color: var(--pr);
+  border: 1px dashed var(--prd);
+  cursor: pointer;
+}
+.sug:hover {
+  background: var(--sel);
+}
+.vrow {
+  align-items: center;
+}
+.menu {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  margin-top: 4px;
+  min-width: 150px;
+  background: var(--sf);
+  border: 1px solid var(--bd);
+  border-radius: 10px;
+  box-shadow: var(--sh);
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  z-index: 15;
+}
+.menu button {
+  text-align: left;
+  border: 0;
+  background: transparent;
+  padding: 7px 10px;
+  border-radius: 7px;
+  font-size: 13px;
+  cursor: pointer;
+  color: var(--tx);
+}
+.menu button:hover {
+  background: var(--sel);
+}
+.menu button.d {
+  color: var(--bad);
+}
+
+/* Agrupador de acciones del header del chat. En desktop es una fila inline
+   normal (los estilos originales de cada botón se encargan del aspecto); en
+   móvil se convierte en una segunda fila con scroll horizontal (ver media
+   query más abajo). */
+.chatHeaderActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* ============================================================
+   LAYOUTS 2-COL (página de contacto, formulario de producto)
+   Clases que re-emplazan `style={{ display:grid|flex }}` inline para
+   poder aplicar media queries y colapsar a 1 columna en tablets angostos
+   y teléfonos. Breakpoint <900px para los 2-col principales (tablets),
+   <600px para los grids internos más tolerantes (precios, pares).
+   ============================================================ */
+.contactLayout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  gap: 16px;
+  align-items: start;
+}
+.contactSide {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+.productFormGrid {
+  display: grid;
+  grid-template-columns: minmax(220px, 300px) 1fr;
+  gap: 24px;
+  align-items: start;
+  max-width: 1100px;
+}
+.priceGrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.pairGrid  { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+
+@media (max-width: 899px) {
+  .contactLayout { grid-template-columns: 1fr; }
+  .contactSide { width: 100%; }
+  .productFormGrid { grid-template-columns: 1fr; gap: 16px; }
+}
+@media (max-width: 599px) {
+  .priceGrid { grid-template-columns: 1fr; }
+  .pairGrid  { grid-template-columns: 1fr; }
+}
+
+/* ============================================================
+   MOBILE (<768px)
+   El panel admin fue pensado desktop-first; aquí se adapta el
+   layout a teléfono: sidebar como drawer overlay, topbar con
+   hamburguesa, tablas convertidas en cards apiladas y grids
+   2-col aplastados a 1 columna.
+   ============================================================ */
+
+/* --- Topbar móvil: oculto en desktop, visible en móvil --- */
+.mobileTopbar { display: none; }
+.chatBackBtn { display: none; }
+
+@media (max-width: 767px) {
+  /* En móvil el scroll vive en el documento (no en .scrollArea interna),
+     así que liberamos html/body/#root/.app del overflow:hidden +
+     height:100% del desktop. */
+  html,
+  body,
+  #root {
+    height: auto !important;
+    overflow-x: hidden !important;
+    overflow-y: auto !important;
+  }
+  .app {
+    display: block;
+    height: auto;
+    min-height: 100vh;
+    overflow-x: hidden;
+    overflow-y: visible;
+  }
+  .main {
+    display: block;
+    min-height: calc(100vh - 48px);
+  }
+  .content {
+    display: block !important;
+    overflow: visible !important;
+    padding: 12px 12px 24px;
+    gap: 0 !important;
+  }
+  .content > * + * { margin-top: 12px; }
+  .scrollArea {
+    display: block !important;
+    overflow: visible !important;
+    flex: none !important;
+    min-height: 0 !important;
+  }
+  .scrollArea > * + * { margin-top: 12px; }
+
+  /* Topbar fija arriba con hamburguesa + título. */
+  .mobileTopbar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    height: 48px;
+    padding: 0 12px;
+    background: var(--sf);
+    border-bottom: 1px solid var(--bd);
+    position: sticky;
+    top: 0;
+    z-index: 50;
+  }
+  .mobileTopbarTitle {
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--tx);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* Sidebar como drawer que entra desde la izquierda. Ignora el collapsed
+     en móvil: el drawer siempre se abre con ancho completo cómodo. */
+  .side {
+    position: fixed;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    width: 260px;
+    max-width: 85vw;
+    height: 100dvh;
+    overflow-y: auto;
+    transform: translateX(-100%);
+    transition: transform 0.2s ease;
+    z-index: 102;
+    background: var(--sf2);
+    box-shadow: 4px 0 24px rgba(0, 0, 0, 0.2);
+  }
+  .side.collapsed { width: 260px; }
+  .side.mobileOpen { transform: translateX(0); }
+
+  /* En el drawer siempre se muestran las etiquetas, aunque la clase
+     collapsed esté heredada de la preferencia de escritorio. */
+  .side.collapsed .sideBrand,
+  .side.collapsed .nav .sp { display: inline; }
+  .side.collapsed .sideHead { flex-direction: row; padding: 4px 4px 12px; }
+  .side.collapsed .nav { justify-content: flex-start; padding: 6px 10px; }
+  .side.collapsed .sidelogo { opacity: 1; }
+  .side.collapsed .sideToggle { display: none; }
+
+  .scrim.mobileNavScrim {
+    z-index: 101;
+    background: rgba(20, 18, 24, 0.5);
+  }
+
+  /* --- Tablas → cards apiladas --- */
+  .tw.cardsMobile {
+    overflow: visible;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    flex: none !important;
+    height: auto !important;
+    min-height: 0 !important;
+  }
+  .tw.cardsMobile table,
+  .tw.cardsMobile tbody,
+  .tw.cardsMobile tr {
+    display: block !important;
+    width: auto;
+    height: auto !important;
+    min-height: 0 !important;
+  }
+  .tw.cardsMobile thead { display: none !important; }
+  .tw.cardsMobile tr {
+    background: var(--sf);
+    border: 1px solid var(--bd);
+    border-radius: 12px;
+    padding: 12px;
+    margin-bottom: 10px;
+  }
+  .tw.cardsMobile tr:hover { background: var(--sf); }
+  .tw.cardsMobile td {
+    display: flex !important;
+    padding: 4px 0;
+    border: 0;
+    height: auto !important;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+  }
+  .tw.cardsMobile td[data-label]::before {
+    content: attr(data-label);
+    font-weight: 600;
+    color: var(--mu);
+    font-size: 12px;
+    flex: none;
+  }
+  /* Celda principal (nombre/producto) ocupa toda la fila sin label.
+     Uso .cardMain (no .main) porque `.main` es el shell del app con
+     min-height: calc(100vh - 48px) y al compartir el className inflaba
+     la celda a 876px. */
+  .tw.cardsMobile td.cardMain,
+  .tw.cardsMobile td:first-child {
+    display: block !important;
+    border-bottom: 1px solid var(--bd);
+    padding-bottom: 8px;
+    margin-bottom: 4px;
+  }
+  .tw.cardsMobile td.cardMain::before,
+  .tw.cardsMobile td:first-child::before { content: none; }
+  /* Las acciones ocultas por hover siempre visibles en móvil */
+  .tw.cardsMobile .ra {
+    opacity: 1;
+    position: static;
+    display: flex;
+    justify-content: flex-end;
+    gap: 6px;
+    padding-top: 6px;
+  }
+
+  /* Grids de 2 columnas → 1 columna */
+  .twoCols { flex-direction: column !important; }
+  .reportCols { grid-template-columns: 1fr !important; }
+
+  /* Tabs con scroll horizontal cómodo */
+  .tabs { overflow-x: auto; flex-wrap: nowrap; }
+
+  /* Headers de sección con menos aire */
+  .ph { gap: 10px; }
+  .ph .row { flex-wrap: wrap; }
+  .t1 { font-size: 18px; }
+
+  /* Evitar desbordamiento horizontal en contenedores */
+  .content { max-width: 100vw; box-sizing: border-box; }
+  .main { overflow-x: hidden; }
+  .card { max-width: 100%; box-sizing: border-box; }
+  .inp { min-width: 0; max-width: 100%; }
+  .fld { max-width: 100%; }
+  .row { min-width: 0; }
+  .search { max-width: 100% !important; }
+  select.inp { max-width: 100%; }
+
+  /* Modal a ancho casi completo en teléfonos */
+  .modal {
+    width: calc(100vw - 16px) !important;
+    max-width: none !important;
+    padding: 16px;
+    border-radius: 12px;
+  }
+
+  /* Conversaciones: alternar entre lista y chat (ambas a ancho completo).
+     ConversationList y ChatPanel son los dos hijos directos de .convSplit.
+     !important porque los componentes traen style={{ display: 'flex' }}
+     inline que gana en especificidad. */
+  .convSplit { flex: 1; }
+  .convSplit--list > :nth-child(2),
+  .convSplit--chat > :nth-child(1) { display: none !important; }
+  .convSplit--list > :nth-child(1),
+  .convSplit--chat > :nth-child(2) { width: 100% !important; flex: 1 !important; border-right: 0 !important; }
+  .chatBackBtn { display: inline-flex; }
+
+  /* Chat estilo WhatsApp: el <section> sale del flujo y se ancla al viewport
+     debajo del MobileTopbar (48px). Así el composer queda SIEMPRE abajo del
+     teléfono sin depender de la cadena flex .content/.scrollArea (que en
+     móvil es block para las páginas con tablas). */
+  .convSplit--chat .chatPanel {
+    position: fixed !important;
+    top: 48px;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    width: auto !important;
+    z-index: 40;
+  }
+  .convSplit--chat { overflow: hidden; }
+
+  /* Header del chat: en móvil parte en dos niveles para no amontonar todo.
+     La fila principal (volver + avatar + nombre + chips) queda arriba; las
+     acciones (etiqueta, pedido, cerrar, IA, asignar) van abajo en una barra
+     scrolleable horizontal. */
+  .chatHeader {
+    flex-wrap: wrap !important;
+    gap: 8px !important;
+    padding: 8px 12px !important;
+  }
+  .chatHeader > .sp { display: none; }
+  .chatHeaderActions {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    overflow-x: auto;
+    padding-bottom: 2px;
+    -webkit-overflow-scrolling: touch;
+  }
+  .chatHeaderActions::-webkit-scrollbar { display: none; }
+  .chatHeaderActions .btn.sm { flex: none; }
+  .chatHeaderActions .sep { flex: none; }
+
+  /* Hace la card clickable completa (no solo el botón) y compacta. */
+  .tw.cardsMobile tr { cursor: pointer; }
+  .tw.cardsMobile tr:active { background: var(--sel); }
+  .tw.cardsMobile td { padding: 3px 0; }
+}
+

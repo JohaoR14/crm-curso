@@ -1,0 +1,16 @@
+{$CRM_DOMAIN} {
+	# API, webhooks y tiempo real (/api/events) sin compresión,
+	# para que los mensajes nuevos lleguen al instante.
+	handle /api/* {
+		reverse_proxy api:8012
+	}
+
+	handle /uploads/* {
+		reverse_proxy api:8012
+	}
+
+	handle {
+		encode zstd gzip
+		reverse_proxy web:80
+	}
+}
